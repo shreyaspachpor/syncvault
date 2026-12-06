@@ -234,7 +234,7 @@ func (q *Queries) PruneVersions(ctx context.Context, cutoff pgtype.Timestamptz) 
 	return result.RowsAffected(), nil
 }
 
-const purgeSubtree = `-- name: PurgeSubtree :execrows
+const purgeSubtree = `-- name: PurgeSubtree :many
 WITH RECURSIVE sub AS (
     SELECT f.id FROM files f WHERE f.id = $1 AND f.deleted_at IS NOT NULL
     UNION ALL
@@ -250,21 +250,33 @@ WITH RECURSIVE sub AS (
     UPDATE chunks c SET ref_count = c.ref_count - refs.n, last_referenced_at = now()
     FROM refs WHERE c.namespace_id = refs.namespace_id AND c.hash = refs.hash
 )
-DELETE FROM files WHERE id IN (SELECT id FROM sub)
+DELETE FROM files WHERE id IN (SELECT id FROM sub) RETURNING id
 `
 
 // Permanently removes a trashed item and the trashed items under it, releasing the chunk references of every
 // version. It walks only through deleted rows: a live row under a deleted folder (which the namespace lock
 // prevents) makes the parent's foreign key fail the statement instead of losing that file.
-func (q *Queries) PurgeSubtree(ctx context.Context, id pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeSubtree, id)
+func (q *Queries) PurgeSubtree(ctx context.Context, id pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, purgeSubtree, id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const purgeTrashBefore = `-- name: PurgeTrashBefore :execrows
+const purgeTrashBefore = `-- name: PurgeTrashBefore :many
 WITH RECURSIVE kept AS (
     SELECT p.id, p.parent_id FROM files c JOIN files p ON p.id = c.parent_id
     WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL
@@ -283,27 +295,44 @@ WITH RECURSIVE kept AS (
     UPDATE chunks c SET ref_count = c.ref_count - refs.n, last_referenced_at = now()
     FROM refs WHERE c.namespace_id = refs.namespace_id AND c.hash = refs.hash
 )
-DELETE FROM files WHERE id IN (SELECT id FROM doomed)
+DELETE FROM files WHERE id IN (SELECT id FROM doomed) RETURNING namespace_id, id
 `
+
+type PurgeTrashBeforeRow struct {
+	NamespaceID pgtype.UUID
+	ID          pgtype.UUID
+}
 
 // Trash older than the cutoff. A descendant is never deleted later than its ancestor, so whole subtrees go.
 // Deleted ancestors of a live file (only possible through a race before CP4) are kept, so nothing live is lost
 // and the job never wedges on the foreign key.
-func (q *Queries) PurgeTrashBefore(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeTrashBefore, cutoff)
+func (q *Queries) PurgeTrashBefore(ctx context.Context, cutoff pgtype.Timestamptz) ([]PurgeTrashBeforeRow, error) {
+	rows, err := q.db.Query(ctx, purgeTrashBefore, cutoff)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []PurgeTrashBeforeRow
+	for rows.Next() {
+		var i PurgeTrashBeforeRow
+		if err := rows.Scan(&i.NamespaceID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const restoreDescendants = `-- name: RestoreDescendants :execrows
+const restoreDescendants = `-- name: RestoreDescendants :many
 WITH RECURSIVE sub AS (
     SELECT f.id FROM files f WHERE f.parent_id = $1 AND f.deleted_at = $2
     UNION ALL
     SELECT f.id FROM files f JOIN sub ON f.parent_id = sub.id WHERE f.deleted_at = $2
 )
-UPDATE files SET deleted_at = NULL WHERE id IN (SELECT id FROM sub)
+UPDATE files SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) RETURNING id
 `
 
 type RestoreDescendantsParams struct {
@@ -312,12 +341,24 @@ type RestoreDescendantsParams struct {
 }
 
 // Brings back what was deleted together with the item (same deleted_at); older deletions stay in the trash.
-func (q *Queries) RestoreDescendants(ctx context.Context, arg RestoreDescendantsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreDescendants, arg.ID, arg.DeletedAt)
+func (q *Queries) RestoreDescendants(ctx context.Context, arg RestoreDescendantsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, restoreDescendants, arg.ID, arg.DeletedAt)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const restoreItem = `-- name: RestoreItem :exec
@@ -333,6 +374,31 @@ type RestoreItemParams struct {
 func (q *Queries) RestoreItem(ctx context.Context, arg RestoreItemParams) error {
 	_, err := q.db.Exec(ctx, restoreItem, arg.ParentID, arg.Name, arg.ID)
 	return err
+}
+
+const trashNamespacesBefore = `-- name: TrashNamespacesBefore :many
+SELECT DISTINCT namespace_id FROM files WHERE deleted_at < $1::timestamptz ORDER BY namespace_id
+`
+
+// Namespaces with trash older than the cutoff, in lock order.
+func (q *Queries) TrashNamespacesBefore(ctx context.Context, cutoff pgtype.Timestamptz) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, trashNamespacesBefore, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var namespace_id pgtype.UUID
+		if err := rows.Scan(&namespace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, namespace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const tryRetentionLock = `-- name: TryRetentionLock :one
