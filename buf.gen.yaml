@@ -1,0 +1,17 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/shreyaspachpor/syncvault/pkg/proto/gen
+plugins:
+  - local: [go, tool, protoc-gen-go]
+    out: pkg/proto/gen
+    opt: paths=source_relative
+  - local: [go, tool, protoc-gen-connect-go]
+    out: pkg/proto/gen
+    opt: paths=source_relative
+  # TS lands inside web/ so it resolves @bufbuild/protobuf from web/node_modules.
+  - local: [node, web/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es]
+    out: web/src/gen
+    opt: target=ts

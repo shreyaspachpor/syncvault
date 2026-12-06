@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+// Machine-readable reason carried in Connect error details (see "API specification > Conventions").
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  ERROR_REASON_VERSION_CONFLICT = 1; // failed_precondition
+  ERROR_REASON_QUOTA_EXCEEDED = 2; // resource_exhausted
+  ERROR_REASON_RATE_LIMITED = 3; // resource_exhausted
+  ERROR_REASON_CURSOR_EXPIRED = 4; // out_of_range
+  ERROR_REASON_NAME_INVALID = 5; // invalid_argument
+  ERROR_REASON_NAME_TAKEN = 6; // already_exists
+}
+
+// ErrorDetail is attached to Connect errors so clients can branch on the reason.
+message ErrorDetail {
+  ErrorReason reason = 1;
+}
