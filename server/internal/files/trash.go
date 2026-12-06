@@ -94,6 +94,7 @@ func (s *Service) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.
 				return nil, err
 			}
 			var out db.FileInfo
+			var seq int64
 			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 				if err := q.LockNamespaceTree(ctx, a.NamespaceID); err != nil {
 					return err
@@ -120,8 +121,8 @@ func (s *Service) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.
 				if err != nil {
 					return err
 				}
-				// CP5: append a change_log 'restore' row in the same transaction.
-				if _, err := q.RestoreDescendants(ctx, db.RestoreDescendantsParams{ID: cur.ID, DeletedAt: cur.DeletedAt}); err != nil {
+				ids, err := q.RestoreDescendants(ctx, db.RestoreDescendantsParams{ID: cur.ID, DeletedAt: cur.DeletedAt})
+				if err != nil {
 					return err
 				}
 				err = q.RestoreItem(ctx, db.RestoreItemParams{ID: cur.ID, ParentID: parent, Name: name})
@@ -131,12 +132,16 @@ func (s *Service) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.
 				if err != nil {
 					return err
 				}
+				if seq, err = Changes(ctx, q, a.NamespaceID, append([]pgtype.UUID{cur.ID}, ids...), "restore", 0, id.DeviceID); err != nil {
+					return err
+				}
 				out, err = q.GetFileInfo(ctx, cur.ID)
 				return err
 			})
 			if err != nil {
 				return nil, err
 			}
+			Publish(ctx, s.log, s.vk, a.NamespaceID, seq)
 			return &v1.RestoreFromTrashResponse{File: ToProto(out)}, nil
 		})
 	if err != nil {
@@ -162,8 +167,8 @@ func freeName(ctx context.Context, q *db.Queries, ns, parent pgtype.UUID, name s
 }
 
 // purge permanently deletes a trashed item and its trashed subtree (Delete with permanent=true).
-func (s *Service) purge(ctx context.Context, user pgtype.UUID, fileID string) error {
-	f, a, err := loadAny(ctx, s.q, user, fileID)
+func (s *Service) purge(ctx context.Context, caller auth.Identity, fileID string) error {
+	f, a, err := loadAny(ctx, s.q, caller.UserID, fileID)
 	if err != nil {
 		return err
 	}
@@ -173,14 +178,23 @@ func (s *Service) purge(ctx context.Context, user pgtype.UUID, fileID string) er
 	if !f.DeletedAt.Valid {
 		return precondition("only items in the trash can be deleted permanently; delete it first")
 	}
-	return db.InTx(ctx, s.pool, func(q *db.Queries) error {
+	var seq int64
+	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		if err := q.LockNamespaceTree(ctx, a.NamespaceID); err != nil {
 			return err
 		}
-		n, err := q.PurgeSubtree(ctx, f.ID)
-		if err == nil && n == 0 {
+		ids, err := q.PurgeSubtree(ctx, f.ID)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
 			return namespaces.NotFound() // restored or purged concurrently
 		}
+		seq, err = Changes(ctx, q, a.NamespaceID, ids, "delete", 0, caller.DeviceID)
 		return err
 	})
+	if err == nil {
+		Publish(ctx, s.log, s.vk, a.NamespaceID, seq)
+	}
+	return err
 }

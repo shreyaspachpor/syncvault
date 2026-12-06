@@ -27,6 +27,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
+	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 )
 
@@ -41,13 +42,14 @@ type Service struct {
 	pool *pgxpool.Pool
 	q    *db.Queries
 	blob storage.Blob
+	vk   *realtime.Valkey
 	log  *slog.Logger
 	now  func() time.Time
 }
 
 // NewService returns the UploadService handler.
-func NewService(pool *pgxpool.Pool, blob storage.Blob, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: db.New(pool), blob: blob, log: log, now: time.Now}
+func NewService(pool *pgxpool.Pool, blob storage.Blob, vk *realtime.Valkey, log *slog.Logger) *Service {
+	return &Service{pool: pool, q: db.New(pool), blob: blob, vk: vk, log: log, now: time.Now}
 }
 
 // chunkRef is one entry of upload_sessions.chunk_list, in file order.

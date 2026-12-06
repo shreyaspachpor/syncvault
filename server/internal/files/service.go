@@ -20,6 +20,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
+	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 )
 
@@ -31,12 +32,30 @@ type Service struct {
 	pool *pgxpool.Pool
 	q    *db.Queries
 	blob storage.Blob
+	vk   *realtime.Valkey
 	log  *slog.Logger
 }
 
 // NewService returns the FileService handler.
-func NewService(pool *pgxpool.Pool, blob storage.Blob, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: db.New(pool), blob: blob, log: log}
+func NewService(pool *pgxpool.Pool, blob storage.Blob, vk *realtime.Valkey, log *slog.Logger) *Service {
+	return &Service{pool: pool, q: db.New(pool), blob: blob, vk: vk, log: log}
+}
+
+// Changes appends change_log rows for ids in the caller's transaction, which must hold the namespace tree lock
+// (that keeps seq order equal to commit order within a namespace). It returns the highest new seq.
+func Changes(ctx context.Context, q *db.Queries, ns pgtype.UUID, ids []pgtype.UUID, action string, version int64, device pgtype.UUID) (int64, error) {
+	return q.AppendChanges(ctx, db.AppendChangesParams{NamespaceID: ns, FileIds: ids, Action: action, VersionNo: version, ActorDeviceID: device})
+}
+
+// Publish tells watching devices that ns reached seq, after the commit. A failure only delays them until
+// their next poll, so it is logged, not returned.
+func Publish(ctx context.Context, log *slog.Logger, vk *realtime.Valkey, ns pgtype.UUID, seq int64) {
+	if seq == 0 {
+		return
+	}
+	if err := vk.PublishChange(ctx, ns.String(), seq); err != nil {
+		log.WarnContext(ctx, "publish change failed", "err", err)
+	}
 }
 
 // Fail passes Connect errors through and hides anything else behind a logged Internal error.
@@ -213,6 +232,7 @@ func (s *Service) CreateFolder(ctx context.Context, req *connect.Request[v1.Crea
 				return nil, err
 			}
 			var f db.FileInfo
+			var seq int64
 			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 				if err := lockLiveParent(ctx, q, a.NamespaceID, parent); err != nil {
 					return err
@@ -224,12 +244,16 @@ func (s *Service) CreateFolder(ctx context.Context, req *connect.Request[v1.Crea
 				if err != nil {
 					return err
 				}
+				if seq, err = Changes(ctx, q, a.NamespaceID, []pgtype.UUID{fid}, "create", 0, id.DeviceID); err != nil {
+					return err
+				}
 				f, err = q.GetFileInfo(ctx, fid)
 				return err
 			})
 			if err != nil {
 				return nil, err
 			}
+			Publish(ctx, s.log, s.vk, a.NamespaceID, seq)
 			return &v1.CreateFolderResponse{Folder: ToProto(f)}, nil
 		})
 	if err != nil {
@@ -265,6 +289,7 @@ func (s *Service) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]
 				return nil, err
 			}
 			var out db.FileInfo
+			var seq int64
 			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 				if err := lockLiveParent(ctx, q, a.NamespaceID, parent); err != nil {
 					return err
@@ -289,11 +314,16 @@ func (s *Service) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]
 				if errors.Is(err, pgx.ErrNoRows) {
 					return namespaces.NotFound() // deleted concurrently
 				}
+				if err != nil {
+					return err
+				}
+				seq, err = Changes(ctx, q, a.NamespaceID, []pgtype.UUID{f.ID}, "move", 0, id.DeviceID)
 				return err
 			})
 			if err != nil {
 				return nil, err
 			}
+			Publish(ctx, s.log, s.vk, a.NamespaceID, seq)
 			return &v1.MoveResponse{File: ToProto(out)}, nil
 		})
 	if err != nil {
@@ -312,7 +342,7 @@ func (s *Service) Delete(ctx context.Context, req *connect.Request[v1.DeleteRequ
 	res, err := Idempotent(ctx, s.q, s.log, id.UserID, m.GetIdempotencyKey(), syncvaultv1connect.FileServiceDeleteProcedure,
 		func() (*v1.DeleteResponse, error) {
 			if m.GetPermanent() {
-				return &v1.DeleteResponse{}, s.purge(ctx, id.UserID, m.GetFileId())
+				return &v1.DeleteResponse{}, s.purge(ctx, id, m.GetFileId())
 			}
 			f, a, err := Load(ctx, s.q, id.UserID, m.GetFileId())
 			if err != nil {
@@ -322,14 +352,23 @@ func (s *Service) Delete(ctx context.Context, req *connect.Request[v1.DeleteRequ
 				return nil, err
 			}
 			// Under the namespace lock, so nothing can be created or moved into the subtree while it is deleted.
-			// CP5: append a change_log 'delete' row in the same transaction.
-			return &v1.DeleteResponse{}, db.InTx(ctx, s.pool, func(q *db.Queries) error {
+			var seq int64
+			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 				if err := q.LockNamespaceTree(ctx, a.NamespaceID); err != nil {
 					return err
 				}
-				_, err := q.SoftDeleteSubtree(ctx, f.ID)
+				ids, err := q.SoftDeleteSubtree(ctx, f.ID)
+				if err != nil {
+					return err
+				}
+				seq, err = Changes(ctx, q, a.NamespaceID, ids, "delete", 0, id.DeviceID)
 				return err
 			})
+			if err != nil {
+				return nil, err
+			}
+			Publish(ctx, s.log, s.vk, a.NamespaceID, seq)
+			return &v1.DeleteResponse{}, nil
 		})
 	if err != nil {
 		return nil, Fail(ctx, s.log, err)
