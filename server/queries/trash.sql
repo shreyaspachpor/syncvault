@@ -46,16 +46,16 @@ SELECT EXISTS (
 -- name: RestoreItem :exec
 UPDATE files SET deleted_at = NULL, parent_id = sqlc.narg(parent_id), name = sqlc.arg(name) WHERE id = sqlc.arg(id);
 
--- name: RestoreDescendants :execrows
+-- name: RestoreDescendants :many
 -- Brings back what was deleted together with the item (same deleted_at); older deletions stay in the trash.
 WITH RECURSIVE sub AS (
     SELECT f.id FROM files f WHERE f.parent_id = sqlc.arg(id) AND f.deleted_at = sqlc.arg(deleted_at)
     UNION ALL
     SELECT f.id FROM files f JOIN sub ON f.parent_id = sub.id WHERE f.deleted_at = sqlc.arg(deleted_at)
 )
-UPDATE files SET deleted_at = NULL WHERE id IN (SELECT id FROM sub);
+UPDATE files SET deleted_at = NULL WHERE id IN (SELECT id FROM sub) RETURNING id;
 
--- name: PurgeSubtree :execrows
+-- name: PurgeSubtree :many
 -- Permanently removes a trashed item and the trashed items under it, releasing the chunk references of every
 -- version. It walks only through deleted rows: a live row under a deleted folder (which the namespace lock
 -- prevents) makes the parent's foreign key fail the statement instead of losing that file.
@@ -74,9 +74,13 @@ WITH RECURSIVE sub AS (
     UPDATE chunks c SET ref_count = c.ref_count - refs.n, last_referenced_at = now()
     FROM refs WHERE c.namespace_id = refs.namespace_id AND c.hash = refs.hash
 )
-DELETE FROM files WHERE id IN (SELECT id FROM sub);
+DELETE FROM files WHERE id IN (SELECT id FROM sub) RETURNING id;
 
--- name: PurgeTrashBefore :execrows
+-- name: TrashNamespacesBefore :many
+-- Namespaces with trash older than the cutoff, in lock order.
+SELECT DISTINCT namespace_id FROM files WHERE deleted_at < sqlc.arg(cutoff)::timestamptz ORDER BY namespace_id;
+
+-- name: PurgeTrashBefore :many
 -- Trash older than the cutoff. A descendant is never deleted later than its ancestor, so whole subtrees go.
 -- Deleted ancestors of a live file (only possible through a race before CP4) are kept, so nothing live is lost
 -- and the job never wedges on the foreign key.
@@ -98,7 +102,7 @@ WITH RECURSIVE kept AS (
     UPDATE chunks c SET ref_count = c.ref_count - refs.n, last_referenced_at = now()
     FROM refs WHERE c.namespace_id = refs.namespace_id AND c.hash = refs.hash
 )
-DELETE FROM files WHERE id IN (SELECT id FROM doomed);
+DELETE FROM files WHERE id IN (SELECT id FROM doomed) RETURNING namespace_id, id;
 
 -- name: PruneVersions :execrows
 -- Spec retention: every version for 30 days, then the newest 50 per file. The current version is always kept.

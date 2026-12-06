@@ -369,22 +369,34 @@ func (q *Queries) PutIdempotent(ctx context.Context, arg PutIdempotentParams) er
 	return err
 }
 
-const softDeleteSubtree = `-- name: SoftDeleteSubtree :execrows
+const softDeleteSubtree = `-- name: SoftDeleteSubtree :many
 WITH RECURSIVE sub AS (
     SELECT f.id FROM files f WHERE f.id = $1 AND f.deleted_at IS NULL
     UNION ALL
     SELECT f.id FROM files f JOIN sub ON f.parent_id = sub.id WHERE f.deleted_at IS NULL
 )
-UPDATE files SET deleted_at = now() WHERE id IN (SELECT id FROM sub)
+UPDATE files SET deleted_at = now() WHERE id IN (SELECT id FROM sub) RETURNING id
 `
 
 // now() is the transaction time, so the whole subtree gets one deleted_at.
-func (q *Queries) SoftDeleteSubtree(ctx context.Context, id pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteSubtree, id)
+func (q *Queries) SoftDeleteSubtree(ctx context.Context, id pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, softDeleteSubtree, id)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const versionExists = `-- name: VersionExists :one

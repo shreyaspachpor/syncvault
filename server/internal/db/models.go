@@ -8,6 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ChangeLog struct {
+	Seq           int64
+	NamespaceID   pgtype.UUID
+	FileID        pgtype.UUID
+	Action        string
+	VersionNo     int64
+	ActorDeviceID pgtype.UUID
+	At            pgtype.Timestamptz
+}
+
+type ChangeLogFloor struct {
+	NamespaceID    pgtype.UUID
+	DeletedThrough int64
+}
+
 type Chunk struct {
 	NamespaceID      pgtype.UUID
 	Hash             string
@@ -29,6 +44,14 @@ type Device struct {
 	LastSeenAt    pgtype.Timestamptz
 	RevokedAt     pgtype.Timestamptz
 	CreatedAt     pgtype.Timestamptz
+}
+
+type DeviceCursor struct {
+	DeviceID    pgtype.UUID
+	NamespaceID pgtype.UUID
+	LastSeq     int64
+	UpdatedAt   pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
 }
 
 type File struct {
