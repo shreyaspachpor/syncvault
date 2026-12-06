@@ -99,7 +99,15 @@ function hashInWorker(file: File, signal: AbortSignal) {
   })
 }
 
-async function uploadOne(job: Job, file: File, parentId: string) {
+/** Uploading a new version of an existing file instead of creating one. */
+export type VersionTarget = { fileId: string; baseVersion: bigint }
+
+async function uploadOne(
+  job: Job,
+  file: File,
+  parentId: string,
+  target?: VersionTarget,
+) {
   const ctl = new AbortController()
   controllers.set(job.id, ctl)
   const { signal } = ctl
@@ -110,6 +118,7 @@ async function uploadOne(job: Job, file: File, parentId: string) {
       {
         parentId,
         name: file.name,
+        ...target,
         size: BigInt(file.size),
         chunks: chunks.map((c) => ({
           hash: c.hash,
@@ -162,8 +171,12 @@ async function uploadOne(job: Job, file: File, parentId: string) {
   }
 }
 
-/** Uploads files one after another into parentId ('' = root of the caller's namespace). */
-export async function startUploads(files: File[], parentId: string) {
+/** Uploads files one after another into parentId ('' = root of the caller's namespace), or as a new version of target. */
+export async function startUploads(
+  files: File[],
+  parentId: string,
+  target?: VersionTarget,
+) {
   const added = files.map((f) => ({
     job: {
       id: crypto.randomUUID(),
@@ -177,7 +190,8 @@ export async function startUploads(files: File[], parentId: string) {
   jobs = [...jobs, ...added.map((a) => a.job)]
   listeners.forEach((l) => l())
   for (const { job, file } of added) {
-    await uploadOne(job, file, parentId)
+    await uploadOne(job, file, parentId, target)
     queryClient.invalidateQueries({ queryKey: ['folder'] })
+    queryClient.invalidateQueries({ queryKey: ['versions'] })
   }
 }

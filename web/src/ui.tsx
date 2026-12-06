@@ -70,17 +70,22 @@ export function AuthCard({
   )
 }
 
-/** A modal <dialog>; open/close is driven by the open prop, Esc calls onClose. */
+const modalBox =
+  'm-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-gray-200 p-6'
+
+/** A modal <dialog>; open/close is driven by the open prop, Esc calls onClose. className replaces the box styling (e.g. a side panel). */
 export function Modal({
   open,
   onClose,
   title,
   children,
+  className = modalBox,
 }: {
   open: boolean
   onClose: () => void
   title: string
   children: ReactNode
+  className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -94,7 +99,7 @@ export function Modal({
       ref={ref}
       aria-labelledby={id}
       onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-6 text-gray-900 backdrop:bg-black/50 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100"
+      className={`${className} bg-white text-gray-900 backdrop:bg-black/50 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100`}
     >
       <h2 id={id} className="mb-3 text-lg font-semibold">
         {title}
