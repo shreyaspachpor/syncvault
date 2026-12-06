@@ -56,12 +56,20 @@ func CleanName(s string) (string, error) {
 // part after the last dot, unless that dot starts the name (".bashrc" has none). The base is shortened, on
 // a rune boundary, so the result stays within MaxNameBytes.
 func ConflictName(name, device string, at time.Time, n int) string {
+	device = strings.NewReplacer("/", "-", "\x00", "").Replace(device)
+	return suffixed(name, "conflicted copy from "+device, at, n)
+}
+
+// RestoredName returns `base (restored <YYYY-MM-DD HHmm>).ext` for an item restored from the trash into a
+// folder where its name is now taken; n and the length rules work as in ConflictName.
+func RestoredName(name string, at time.Time, n int) string { return suffixed(name, "restored", at, n) }
+
+func suffixed(name, label string, at time.Time, n int) string {
 	base, ext := name, ""
 	if i := strings.LastIndexByte(name, '.'); i > 0 {
 		base, ext = name[:i], name[i:]
 	}
-	device = strings.NewReplacer("/", "-", "\x00", "").Replace(device)
-	suffix := " (conflicted copy from " + device + " " + at.UTC().Format("2006-01-02 1504")
+	suffix := " (" + label + " " + at.UTC().Format("2006-01-02 1504")
 	if n > 1 {
 		suffix += fmt.Sprintf(" %d", n)
 	}

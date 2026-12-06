@@ -64,11 +64,20 @@ func ToProto(f db.FileInfo) *v1.FileInfo {
 
 // Load returns a live file the caller can see, with their access to its namespace.
 func Load(ctx context.Context, q *db.Queries, user pgtype.UUID, id string) (db.FileInfo, namespaces.Access, error) {
+	return load(ctx, q, q.GetFileInfo, user, id)
+}
+
+// loadAny is Load that also finds items in the trash.
+func loadAny(ctx context.Context, q *db.Queries, user pgtype.UUID, id string) (db.FileInfo, namespaces.Access, error) {
+	return load(ctx, q, q.GetFileInfoAny, user, id)
+}
+
+func load(ctx context.Context, q *db.Queries, get func(context.Context, pgtype.UUID) (db.FileInfo, error), user pgtype.UUID, id string) (db.FileInfo, namespaces.Access, error) {
 	var fid pgtype.UUID
 	if fid.Scan(id) != nil {
 		return db.FileInfo{}, namespaces.Access{}, namespaces.NotFound()
 	}
-	f, err := q.GetFileInfo(ctx, fid)
+	f, err := get(ctx, fid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, namespaces.Access{}, namespaces.NotFound()
 	}
@@ -95,6 +104,22 @@ func Folder(ctx context.Context, q *db.Queries, user pgtype.UUID, a namespaces.A
 		return pgtype.UUID{}, invalid("the parent is not a folder")
 	}
 	return f.ID, nil
+}
+
+// lockLiveParent takes the namespace tree lock and checks that parent (if any) is still live. Every write that
+// adds a child to a folder goes through it, as does Delete, so no live item ends up under a deleted folder.
+func lockLiveParent(ctx context.Context, q *db.Queries, ns, parent pgtype.UUID) error {
+	if err := q.LockNamespaceTree(ctx, ns); err != nil {
+		return err
+	}
+	if !parent.Valid {
+		return nil
+	}
+	_, err := q.GetFileInfo(ctx, parent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the destination folder was deleted"))
+	}
+	return err
 }
 
 // ListFolder implements FileService.ListFolder.
@@ -187,14 +212,21 @@ func (s *Service) CreateFolder(ctx context.Context, req *connect.Request[v1.Crea
 			if err != nil {
 				return nil, err
 			}
-			fid, err := s.q.InsertFile(ctx, db.InsertFileParams{NamespaceID: a.NamespaceID, ParentID: parent, Name: name, IsDir: true})
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, NameTaken()
-			}
-			if err != nil {
-				return nil, err
-			}
-			f, err := s.q.GetFileInfo(ctx, fid)
+			var f db.FileInfo
+			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
+				if err := lockLiveParent(ctx, q, a.NamespaceID, parent); err != nil {
+					return err
+				}
+				fid, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: a.NamespaceID, ParentID: parent, Name: name, IsDir: true})
+				if errors.Is(err, pgx.ErrNoRows) {
+					return NameTaken()
+				}
+				if err != nil {
+					return err
+				}
+				f, err = q.GetFileInfo(ctx, fid)
+				return err
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -234,7 +266,7 @@ func (s *Service) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]
 			}
 			var out db.FileInfo
 			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
-				if err := q.LockNamespaceTree(ctx, a.NamespaceID); err != nil {
+				if err := lockLiveParent(ctx, q, a.NamespaceID, parent); err != nil {
 					return err
 				}
 				if f.IsDir && parent.Valid {
@@ -279,6 +311,9 @@ func (s *Service) Delete(ctx context.Context, req *connect.Request[v1.DeleteRequ
 	m := req.Msg
 	res, err := Idempotent(ctx, s.q, s.log, id.UserID, m.GetIdempotencyKey(), syncvaultv1connect.FileServiceDeleteProcedure,
 		func() (*v1.DeleteResponse, error) {
+			if m.GetPermanent() {
+				return &v1.DeleteResponse{}, s.purge(ctx, id.UserID, m.GetFileId())
+			}
 			f, a, err := Load(ctx, s.q, id.UserID, m.GetFileId())
 			if err != nil {
 				return nil, err
@@ -286,11 +321,15 @@ func (s *Service) Delete(ctx context.Context, req *connect.Request[v1.DeleteRequ
 			if err := a.RequireWrite(); err != nil {
 				return nil, err
 			}
+			// Under the namespace lock, so nothing can be created or moved into the subtree while it is deleted.
 			// CP5: append a change_log 'delete' row in the same transaction.
-			if _, err := s.q.SoftDeleteSubtree(ctx, f.ID); err != nil {
-				return nil, err
-			}
-			return &v1.DeleteResponse{}, nil
+			return &v1.DeleteResponse{}, db.InTx(ctx, s.pool, func(q *db.Queries) error {
+				if err := q.LockNamespaceTree(ctx, a.NamespaceID); err != nil {
+					return err
+				}
+				_, err := q.SoftDeleteSubtree(ctx, f.ID)
+				return err
+			})
 		})
 	if err != nil {
 		return nil, Fail(ctx, s.log, err)

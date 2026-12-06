@@ -23,6 +23,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/httpapi"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
+	"github.com/shreyaspachpor/syncvault/server/internal/retention"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 	"github.com/shreyaspachpor/syncvault/server/internal/uploads"
 	"github.com/shreyaspachpor/syncvault/server/migrations"
@@ -76,6 +77,8 @@ func run(log *slog.Logger) error {
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: WatchChanges streams and chunk downloads are long-lived.
 	}
+
+	go retention.Run(ctx, pool, log, cfg.RetentionInterval)
 
 	errc := make(chan error, 1)
 	go func() {

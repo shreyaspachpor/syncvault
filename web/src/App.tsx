@@ -23,6 +23,7 @@ import Devices from './pages/Devices'
 import Files from './pages/Files'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
+import Trash from './pages/Trash'
 import { btn, ErrorText, primary, secondary } from './ui'
 
 function Loading() {
@@ -132,6 +133,9 @@ function Shell() {
           >
             Files
           </NavLink>
+          <NavLink to="/trash" className={navLink}>
+            Trash
+          </NavLink>
           <NavLink to="/devices" className={navLink}>
             Devices
           </NavLink>
@@ -173,6 +177,7 @@ export default function App() {
           <Route element={<Shell />}>
             <Route index element={<FolderRoute />} />
             <Route path="/f/:folderId" element={<FolderRoute />} />
+            <Route path="/trash" element={<Trash />} />
             <Route path="/devices" element={<Devices />} />
           </Route>
         </Route>
