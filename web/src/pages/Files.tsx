@@ -23,6 +23,7 @@ import {
 } from '../ui'
 import { ago, fmtBytes } from '../format'
 import { downloadFile } from '../upload/download'
+import ResumeUploads from '../upload/ResumeUploads'
 import UploadPanel from '../upload/UploadPanel'
 import { startUploads } from '../upload/uploads'
 import VersionHistory from './VersionHistory'
@@ -310,6 +311,7 @@ export default function Files() {
           {notice}
         </p>
       )}
+      <ResumeUploads />
       <UploadPanel />
       <ErrorText>
         {(q.error && errorText(q.error)) ||

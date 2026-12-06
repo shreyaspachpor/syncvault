@@ -30,3 +30,4 @@ blob-report
 
 # Built by `make wasm` from pkg/wasm
 public/chunker.wasm
+public/zstd.wasm
