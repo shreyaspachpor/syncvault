@@ -32,15 +32,6 @@ func NewService(pool *pgxpool.Pool, tokens *auth.Tokens, log *slog.Logger) *Serv
 
 func notFound() error { return connect.NewError(connect.CodeNotFound, errors.New("device not found")) }
 
-// caller is set by the auth interceptor, which rejects unauthenticated DeviceService calls first.
-func caller(ctx context.Context) (auth.Identity, error) {
-	id, ok := auth.IdentityFrom(ctx)
-	if !ok {
-		return id, connect.NewError(connect.CodeUnauthenticated, errors.New("sign in required"))
-	}
-	return id, nil
-}
-
 func toProto(d db.Device, current pgtype.UUID) *v1.Device {
 	return &v1.Device{Id: d.ID.String(), Name: d.Name, Platform: d.Platform, ClientVersion: d.ClientVersion,
 		LastSeenAt: timestamppb.New(d.LastSeenAt.Time), CreatedAt: timestamppb.New(d.CreatedAt.Time), Current: d.ID == current}
@@ -48,7 +39,7 @@ func toProto(d db.Device, current pgtype.UUID) *v1.Device {
 
 // RegisterDevice implements DeviceService.RegisterDevice: a new device and a session bound to it.
 func (s *Service) RegisterDevice(ctx context.Context, req *connect.Request[v1.RegisterDeviceRequest]) (*connect.Response[v1.RegisterDeviceResponse], error) {
-	id, err := caller(ctx)
+	id, err := auth.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +63,7 @@ func (s *Service) RegisterDevice(ctx context.Context, req *connect.Request[v1.Re
 
 // ListDevices implements DeviceService.ListDevices.
 func (s *Service) ListDevices(ctx context.Context, _ *connect.Request[v1.ListDevicesRequest]) (*connect.Response[v1.ListDevicesResponse], error) {
-	id, err := caller(ctx)
+	id, err := auth.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +80,7 @@ func (s *Service) ListDevices(ctx context.Context, _ *connect.Request[v1.ListDev
 
 // RenameDevice implements DeviceService.RenameDevice.
 func (s *Service) RenameDevice(ctx context.Context, req *connect.Request[v1.RenameDeviceRequest]) (*connect.Response[v1.RenameDeviceResponse], error) {
-	id, err := caller(ctx)
+	id, err := auth.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +106,7 @@ var errNoDevice = errors.New("no such device")
 
 // RevokeDevice implements DeviceService.RevokeDevice: the device and all its refresh tokens, in one transaction.
 func (s *Service) RevokeDevice(ctx context.Context, req *connect.Request[v1.RevokeDeviceRequest]) (*connect.Response[v1.RevokeDeviceResponse], error) {
-	id, err := caller(ctx)
+	id, err := auth.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -23,6 +24,16 @@ type identityKey struct{}
 func IdentityFrom(ctx context.Context) (Identity, bool) {
 	id, ok := ctx.Value(identityKey{}).(Identity)
 	return id, ok
+}
+
+// Caller returns the authenticated caller; the interceptor has already rejected anonymous calls to
+// procedures that are not public, so this only fails if a handler is wired without it.
+func Caller(ctx context.Context) (Identity, error) {
+	id, ok := IdentityFrom(ctx)
+	if !ok {
+		return id, connect.NewError(connect.CodeUnauthenticated, errors.New("sign in required"))
+	}
+	return id, nil
 }
 
 // Every procedure needs a valid access token unless listed here (default deny).
