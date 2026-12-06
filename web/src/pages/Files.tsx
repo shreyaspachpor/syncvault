@@ -1,0 +1,649 @@
+import { timestampDate } from '@bufbuild/protobuf/wkt'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { errorText, files, queryClient, reasonOf } from '../api'
+import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
+import type { FileInfo } from '../gen/syncvault/v1/files_pb'
+import {
+  danger,
+  ErrorText,
+  Field,
+  link,
+  Modal,
+  primary,
+  secondary,
+} from '../ui'
+import { ago, fmtBytes } from '../format'
+import { downloadFile } from '../upload/download'
+import UploadPanel from '../upload/UploadPanel'
+import { startUploads } from '../upload/uploads'
+
+type SortKey = 'name' | 'size' | 'modified'
+type Dialog =
+  | { kind: 'new' }
+  | { kind: 'rename'; item: FileInfo }
+  | { kind: 'move'; items: FileInfo[] }
+  | { kind: 'delete'; items: FileInfo[] }
+
+function nameError(e: unknown) {
+  switch (reasonOf(e)) {
+    case ErrorReason.NAME_INVALID:
+      return "That name isn't allowed. Names can't contain /, can't be . or .. and must be under 255 bytes."
+    case ErrorReason.NAME_TAKEN:
+      return 'Something with this name is already here (names ignore upper and lower case).'
+  }
+  return errorText(e)
+}
+
+const invalidate = () => queryClient.invalidateQueries({ queryKey: ['folder'] })
+const modified = (f: FileInfo) =>
+  f.modifiedAt ? timestampDate(f.modifiedAt).getTime() : 0
+
+function sorted(entries: FileInfo[], key: SortKey, asc: boolean) {
+  const cmp = (a: FileInfo, b: FileInfo) =>
+    key === 'size'
+      ? Number(a.size - b.size)
+      : key === 'modified'
+        ? modified(a) - modified(b)
+        : a.name.localeCompare(b.name, undefined, { numeric: true })
+  return [...entries].sort(
+    (a, b) =>
+      Number(b.isDir) - Number(a.isDir) || (asc ? cmp(a, b) : cmp(b, a)),
+  )
+}
+
+export default function Files() {
+  const { folderId = '' } = useParams()
+  const navigate = useNavigate()
+  const q = useQuery({
+    queryKey: ['folder', folderId],
+    queryFn: () => files.listFolder({ folderId }),
+  })
+  const [view, setView] = useState(
+    () => (localStorage.getItem('sv.view') as 'list' | 'grid') ?? 'list',
+  )
+  const [sortKey, setSortKey] = useState<SortKey>('name')
+  const [asc, setAsc] = useState(true)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [anchor, setAnchor] = useState(0)
+  const [focusIdx, setFocusIdx] = useState(0)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [notice, setNotice] = useState('')
+  const rows = useRef<(HTMLLIElement | null)[]>([])
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const entries = sorted(q.data?.entries ?? [], sortKey, asc)
+  const chosen = entries.filter((e) => selected.has(e.id))
+
+  const download = useMutation({ mutationFn: downloadFile })
+
+  function open(item: FileInfo) {
+    if (item.isDir) navigate(`/f/${item.id}`)
+    else download.mutate(item.id)
+  }
+
+  function upload(list: File[]) {
+    if (list.length) startUploads(list, folderId)
+  }
+
+  // Drop files anywhere on the page.
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragging(true)
+    }
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault()
+    }
+    const leave = (e: DragEvent) => {
+      if (hasFiles(e) && --depth <= 0) {
+        depth = 0
+        setDragging(false)
+      }
+    }
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      const dropped: File[] = []
+      let folders = 0
+      for (const item of e.dataTransfer.items) {
+        if (item.kind !== 'file') continue
+        if (item.webkitGetAsEntry?.()?.isDirectory) folders++
+        else {
+          const f = item.getAsFile()
+          if (f) dropped.push(f)
+        }
+      }
+      setNotice(
+        folders
+          ? 'Folder upload arrives in a later version. Drop the files inside the folder instead.'
+          : '',
+      )
+      if (dropped.length) startUploads(dropped, folderId)
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [folderId])
+
+  function focusRow(i: number) {
+    const n = Math.max(0, Math.min(entries.length - 1, i))
+    setFocusIdx(n)
+    rows.current[n]?.focus()
+  }
+
+  function toggle(id: string) {
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setSelected(next)
+  }
+
+  function clickRow(e: MouseEvent, i: number) {
+    setFocusIdx(i)
+    const id = entries[i].id
+    if (e.shiftKey) {
+      const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)]
+      setSelected(new Set(entries.slice(a, b + 1).map((x) => x.id)))
+      return
+    }
+    setAnchor(i)
+    if (e.ctrlKey || e.metaKey) toggle(id)
+    else setSelected(new Set([id]))
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const item = entries[focusIdx]
+    const moves: Record<string, number> = {
+      ArrowDown: focusIdx + 1,
+      ArrowRight: focusIdx + 1,
+      ArrowUp: focusIdx - 1,
+      ArrowLeft: focusIdx - 1,
+      Home: 0,
+      End: entries.length - 1,
+    }
+    if (e.key in moves) focusRow(moves[e.key])
+    else if (e.key === ' ' && item) toggle(item.id)
+    else if (e.key === 'Enter' && item) open(item)
+    else if (e.key === 'Delete' && (chosen.length || item))
+      setDialog({ kind: 'delete', items: chosen.length ? chosen : [item] })
+    else return
+    e.preventDefault()
+  }
+
+  const path = q.data?.path ?? []
+  const grid = view === 'grid'
+
+  return (
+    <div className={chosen.length ? 'pb-24 sm:pb-0' : ''}>
+      <h1 className="mb-1 text-2xl font-bold">Files</h1>
+      <nav aria-label="Breadcrumb" className="mb-4 text-sm">
+        <ol className="flex flex-wrap items-center gap-1">
+          <li>
+            <Link to="/" className={link}>
+              My files
+            </Link>
+          </li>
+          {path.map((p, i) => (
+            <li key={p.id} className="flex items-center gap-1">
+              <span aria-hidden="true">/</span>
+              {i === path.length - 1 ? (
+                <span aria-current="page" className="font-medium">
+                  {p.name}
+                </span>
+              ) : (
+                <Link to={`/f/${p.id}`} className={link}>
+                  {p.name}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <button className={primary} onClick={() => fileInput.current?.click()}>
+          Upload
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          aria-label="Upload files"
+          className="sr-only"
+          tabIndex={-1}
+          onChange={(e) => {
+            upload([...(e.target.files ?? [])])
+            e.target.value = ''
+          }}
+        />
+        <button
+          className={secondary}
+          onClick={() => setDialog({ kind: 'new' })}
+        >
+          New folder
+        </button>
+        <div className="ml-auto flex items-center gap-2">
+          <label className="text-sm" htmlFor="sort">
+            Sort by
+          </label>
+          <select
+            id="sort"
+            className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-900"
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value as SortKey)}
+          >
+            <option value="name">Name</option>
+            <option value="size">Size</option>
+            <option value="modified">Modified</option>
+          </select>
+          <button
+            className={`${secondary} px-2`}
+            aria-label={asc ? 'Sort descending' : 'Sort ascending'}
+            onClick={() => setAsc(!asc)}
+          >
+            {asc ? '↑' : '↓'}
+          </button>
+          {(['list', 'grid'] as const).map((v) => (
+            <button
+              key={v}
+              className={`${secondary} px-2 ${view === v ? 'bg-gray-200 dark:bg-gray-800' : ''}`}
+              aria-pressed={view === v}
+              aria-label={v === 'list' ? 'List view' : 'Grid view'}
+              onClick={() => {
+                setView(v)
+                localStorage.setItem('sv.view', v)
+              }}
+            >
+              {v === 'list' ? '☰' : '▦'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {notice && (
+        <p
+          role="status"
+          className="mb-2 text-sm text-gray-600 dark:text-gray-400"
+        >
+          {notice}
+        </p>
+      )}
+      <UploadPanel />
+      <ErrorText>
+        {(q.error && errorText(q.error)) ||
+          (download.error && errorText(download.error))}
+      </ErrorText>
+
+      {q.isPending ? (
+        <p role="status">Loading…</p>
+      ) : entries.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-gray-300 p-8 text-center text-gray-500 dark:border-gray-700">
+          This folder is empty. Drop files here or use Upload.
+        </p>
+      ) : (
+        <ul
+          role="grid"
+          aria-label="Files"
+          aria-multiselectable="true"
+          onKeyDown={onKey}
+          className={
+            grid
+              ? 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3'
+              : 'divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800'
+          }
+        >
+          {entries.map((f, i) => {
+            const sel = selected.has(f.id)
+            return (
+              <li
+                key={f.id}
+                ref={(el) => {
+                  rows.current[i] = el
+                }}
+                role="row"
+                aria-label={f.name}
+                aria-selected={sel}
+                tabIndex={i === focusIdx ? 0 : -1}
+                onClick={(e) => clickRow(e, i)}
+                onDoubleClick={() => open(f)}
+                className={`flex cursor-default items-center gap-3 p-3 outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-blue-600 ${grid ? 'flex-col rounded-lg border border-gray-200 text-center dark:border-gray-800' : ''} ${sel ? 'bg-blue-50 dark:bg-blue-950' : ''}`}
+              >
+                <div role="gridcell" className={grid ? 'self-start' : ''}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${f.name}`}
+                    tabIndex={-1}
+                    checked={sel}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggle(f.id)}
+                  />
+                </div>
+                <div
+                  role="gridcell"
+                  className={`min-w-0 ${grid ? '' : 'flex flex-1 items-center gap-3'}`}
+                >
+                  <span aria-hidden="true" className={grid ? 'text-4xl' : ''}>
+                    {f.isDir ? '📁' : '📄'}
+                  </span>
+                  {f.isDir ? (
+                    <Link
+                      to={`/f/${f.id}`}
+                      tabIndex={-1}
+                      className="block truncate font-medium hover:underline"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {f.name}
+                    </Link>
+                  ) : (
+                    <span className="block truncate font-medium">{f.name}</span>
+                  )}
+                </div>
+                <div
+                  role="gridcell"
+                  className={`text-sm text-gray-500 ${grid ? '' : 'hidden w-48 shrink-0 text-right sm:block'}`}
+                >
+                  {f.isDir ? '' : fmtBytes(Number(f.size))}
+                  {!grid &&
+                    f.modifiedAt &&
+                    ` · ${ago(timestampDate(f.modifiedAt))}`}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {chosen.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Selection"
+          className="fixed inset-x-0 bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-gray-200 bg-white p-3 sm:static sm:mt-4 sm:rounded-lg sm:border dark:border-gray-800 dark:bg-gray-950"
+        >
+          <span className="mr-auto text-sm">{chosen.length} selected</span>
+          {chosen.length === 1 && (
+            <button
+              className={secondary}
+              onClick={() => setDialog({ kind: 'rename', item: chosen[0] })}
+            >
+              Rename
+            </button>
+          )}
+          <button
+            className={secondary}
+            onClick={() => setDialog({ kind: 'move', items: chosen })}
+          >
+            Move
+          </button>
+          {chosen.length === 1 && !chosen[0].isDir && (
+            <button
+              className={secondary}
+              disabled={download.isPending}
+              onClick={() => download.mutate(chosen[0].id)}
+            >
+              {download.isPending ? 'Downloading…' : 'Download'}
+            </button>
+          )}
+          <button
+            className={danger}
+            onClick={() => setDialog({ kind: 'delete', items: chosen })}
+          >
+            Delete
+          </button>
+          <button className={link} onClick={() => setSelected(new Set())}>
+            Clear selection
+          </button>
+        </div>
+      )}
+
+      {dragging && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-blue-600/20 text-xl font-semibold text-blue-900 dark:text-blue-100"
+        >
+          Drop files to upload
+        </div>
+      )}
+
+      {(dialog?.kind === 'new' || dialog?.kind === 'rename') && (
+        <NameDialog
+          dialog={dialog}
+          parentId={folderId}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'move' && (
+        <MoveDialog
+          items={dialog.items}
+          onClose={() => setDialog(null)}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <DeleteDialog
+          items={dialog.items}
+          onClose={() => setDialog(null)}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
+    </div>
+  )
+}
+
+function NameDialog({
+  dialog,
+  parentId,
+  onClose,
+}: {
+  dialog: { kind: 'new' } | { kind: 'rename'; item: FileInfo }
+  parentId: string
+  onClose: () => void
+}) {
+  const [name, setName] = useState(
+    dialog.kind === 'rename' ? dialog.item.name : '',
+  )
+  const m = useMutation({
+    mutationFn: async (n: string) => {
+      const idempotencyKey = crypto.randomUUID()
+      if (dialog.kind === 'rename')
+        await files.move({
+          fileId: dialog.item.id,
+          newParentId: dialog.item.parentId,
+          newName: n,
+          idempotencyKey,
+        })
+      else await files.createFolder({ parentId, name: n, idempotencyKey })
+    },
+    onSuccess: () => {
+      invalidate()
+      onClose()
+    },
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    m.mutate(name.trim())
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        dialog.kind === 'rename' ? `Rename ${dialog.item.name}` : 'New folder'
+      }
+    >
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <Field
+          label="Name"
+          required
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <ErrorText>{m.error && nameError(m.error)}</ErrorText>
+        <div className="flex justify-end gap-2">
+          <button type="button" className={secondary} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className={primary} disabled={m.isPending}>
+            {dialog.kind === 'rename' ? 'Save' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function MoveDialog({
+  items,
+  onClose,
+  onDone,
+}: {
+  items: FileInfo[]
+  onClose: () => void
+  onDone: () => void
+}) {
+  const [dest, setDest] = useState('')
+  const q = useQuery({
+    queryKey: ['folder', dest],
+    queryFn: () => files.listFolder({ folderId: dest }),
+  })
+  const m = useMutation({
+    mutationFn: async () => {
+      for (const it of items)
+        await files.move({
+          fileId: it.id,
+          newParentId: dest,
+          newName: it.name,
+          idempotencyKey: crypto.randomUUID(),
+        })
+    },
+    onSuccess: () => {
+      invalidate()
+      onDone()
+      onClose()
+    },
+  })
+  const moving = new Set(items.map((i) => i.id))
+  const path = q.data?.path ?? []
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Move ${items.length === 1 ? items[0].name : `${items.length} items`}`}
+    >
+      <nav
+        aria-label="Destination folder"
+        className="mb-2 flex flex-wrap gap-1 text-sm"
+      >
+        <button className={link} onClick={() => setDest('')}>
+          My files
+        </button>
+        {path.map((p) => (
+          <span key={p.id} className="flex gap-1">
+            <span aria-hidden="true">/</span>
+            <button className={link} onClick={() => setDest(p.id)}>
+              {p.name}
+            </button>
+          </span>
+        ))}
+      </nav>
+      <ul className="mb-3 max-h-60 overflow-auto rounded-md border border-gray-200 dark:border-gray-800">
+        {q.data?.entries
+          .filter((e) => e.isDir && !moving.has(e.id))
+          .map((e) => (
+            <li key={e.id}>
+              <button
+                className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-gray-800"
+                onClick={() => setDest(e.id)}
+              >
+                📁 {e.name}
+              </button>
+            </li>
+          ))}
+      </ul>
+      <ErrorText>{m.error && nameError(m.error)}</ErrorText>
+      <div className="flex justify-end gap-2">
+        <button className={secondary} onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          className={primary}
+          disabled={m.isPending}
+          onClick={() => m.mutate()}
+        >
+          Move here
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+function DeleteDialog({
+  items,
+  onClose,
+  onDone,
+}: {
+  items: FileInfo[]
+  onClose: () => void
+  onDone: () => void
+}) {
+  const m = useMutation({
+    mutationFn: async () => {
+      for (const it of items)
+        await files.delete({
+          fileId: it.id,
+          idempotencyKey: crypto.randomUUID(),
+        })
+    },
+    onSuccess: () => {
+      invalidate()
+      onDone()
+      onClose()
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Delete ${items.length === 1 ? items[0].name : `${items.length} items`}?`}
+    >
+      <p className="mb-2 text-sm">
+        Folders are deleted with everything inside them.
+      </p>
+      <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      <div className="flex justify-end gap-2">
+        <button className={secondary} onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          className={danger}
+          disabled={m.isPending}
+          onClick={() => m.mutate()}
+        >
+          {m.isPending ? 'Deleting…' : 'Delete'}
+        </button>
+      </div>
+    </Modal>
+  )
+}

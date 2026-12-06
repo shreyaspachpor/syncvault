@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
 	"github.com/shreyaspachpor/syncvault/server/internal/config"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
+	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 	"github.com/shreyaspachpor/syncvault/server/migrations"
 )
 
@@ -35,6 +37,8 @@ var (
 	srv   *httptest.Server
 	authc syncvaultv1connect.AuthServiceClient
 	devc  syncvaultv1connect.DeviceServiceClient
+	filec syncvaultv1connect.FileServiceClient
+	upc   syncvaultv1connect.UploadServiceClient
 )
 
 func TestMain(m *testing.M) { os.Exit(testMain(m)) }
@@ -55,6 +59,29 @@ func testMain(m *testing.M) int {
 	}
 	defer func() { _ = testcontainers.TerminateContainer(vc) }()
 
+	s3json, err := filepath.Abs("../../../deploy/seaweedfs/s3.json")
+	if err != nil {
+		return fail("s3.json", err)
+	}
+	sw, err := testcontainers.Run(ctx, "chrislusf/seaweedfs:4.56",
+		testcontainers.WithCmd("server", "-dir=/data", "-ip.bind=0.0.0.0", "-s3", "-s3.config=/etc/seaweedfs/s3.json"),
+		testcontainers.WithFiles(testcontainers.ContainerFile{HostFilePath: s3json, ContainerFilePath: "/etc/seaweedfs/s3.json", FileMode: 0o644}),
+		testcontainers.WithExposedPorts("8333/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForHTTP("/healthz").WithPort("8333/tcp").WithStartupTimeout(2*time.Minute)))
+	if err != nil {
+		return fail("start seaweedfs", err)
+	}
+	defer func() { _ = testcontainers.TerminateContainer(sw) }()
+	s3url, err := sw.PortEndpoint(ctx, "8333/tcp", "http")
+	if err != nil {
+		return fail("seaweedfs endpoint", err)
+	}
+	s3c := storage.NewS3(s3url, "us-east-1", "syncvault-dev", "syncvault-dev-secret")
+	blob := storage.NewBlob(s3c, s3c, "syncvault-chunks")
+	if err := blob.EnsureBucket(ctx); err != nil {
+		return fail("bucket", err)
+	}
+
 	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		return fail("dsn", err)
@@ -73,7 +100,7 @@ func testMain(m *testing.M) int {
 	vk = realtime.NewValkey(addr)
 	defer vk.Close()
 
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), pool, vk, config.Config{
+	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), pool, vk, blob, config.Config{
 		JWTSecret: []byte(strings.Repeat("t", 32)), WebOrigin: "http://localhost:5173", LoginRateLimit: 5,
 	}, nil)
 	if err != nil {
@@ -83,6 +110,8 @@ func testMain(m *testing.M) int {
 	defer srv.Close()
 	authc = syncvaultv1connect.NewAuthServiceClient(srv.Client(), srv.URL)
 	devc = syncvaultv1connect.NewDeviceServiceClient(srv.Client(), srv.URL)
+	filec = syncvaultv1connect.NewFileServiceClient(srv.Client(), srv.URL)
+	upc = syncvaultv1connect.NewUploadServiceClient(srv.Client(), srv.URL)
 	return m.Run()
 }
 

@@ -10,6 +10,12 @@ import { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { AuthService, type Session } from './gen/syncvault/v1/auth_pb'
 import { DeviceService } from './gen/syncvault/v1/device_pb'
+import {
+  ErrorDetailSchema,
+  type ErrorReason,
+} from './gen/syncvault/v1/errors_pb'
+import { FileService } from './gen/syncvault/v1/files_pb'
+import { UploadService } from './gen/syncvault/v1/upload_pb'
 
 // Access token lives in memory only; the refresh token is an HttpOnly cookie.
 let accessToken: string | undefined
@@ -78,6 +84,13 @@ const transport = createConnectTransport({
 })
 export const auth = createClient(AuthService, transport)
 export const devices = createClient(DeviceService, transport)
+export const files = createClient(FileService, transport)
+export const uploads = createClient(UploadService, transport)
+
+/** The machine-readable reason a Connect error carries, if any. */
+export function reasonOf(e: unknown): ErrorReason | undefined {
+  return ConnectError.from(e).findDetails(ErrorDetailSchema)[0]?.reason
+}
 
 function setSession(s: Session | undefined) {
   if (!s) throw new Error('server returned no session')
