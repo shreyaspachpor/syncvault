@@ -16,7 +16,8 @@ func TestKeyedDiffersFromPlainAndIsDeterministic(t *testing.T) {
 	if Keyed(&key, data) == Sum(data) {
 		t.Fatal("keyed hash equals plain hash")
 	}
-	if Keyed(&key, data) != Keyed(&key, data) {
+	first, second := Keyed(&key, data), Keyed(&key, data)
+	if first != second {
 		t.Fatal("keyed hash not deterministic")
 	}
 	other := [32]byte{9}
