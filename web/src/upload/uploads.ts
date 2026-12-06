@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { errorText, queryClient, uploads } from '../api'
+import { encodeChunk } from './hashing'
+import { dropPending, savePending, type Pending } from './pending'
 import type { WorkerChunk, WorkerOut } from './upload.worker'
 
 export type Job = {
@@ -17,6 +19,8 @@ export type Job = {
 let jobs: Job[] = []
 const listeners = new Set<() => void>()
 const controllers = new Map<string, AbortController>()
+/** Upload sessions this tab is working on, so they aren't offered for resuming. */
+export const activeSessions = new Set<string>()
 
 function update(id: string, patch: Partial<Job>) {
   jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j))
@@ -99,12 +103,104 @@ function hashInWorker(file: File, signal: AbortSignal) {
   })
 }
 
-async function uploadOne(job: Job, file: File, parentId: string) {
+type Missing = { hash: string; url: string; headers: Record<string, string> }
+
+/** PUTs the missing chunks (4 at a time) and commits. Shared by new and resumed uploads. */
+async function sendAndCommit(
+  job: Job,
+  file: File,
+  chunks: WorkerChunk[],
+  sessionId: string,
+  missing: Missing[],
+  signal: AbortSignal,
+) {
+  const byHash = new Map(chunks.map((c) => [c.hash, c]))
+  const missingBytes = missing.reduce(
+    (n, m) => n + (byHash.get(m.hash)?.length ?? 0),
+    0,
+  )
+  let sent = file.size - missingBytes // chunks the server already has count as sent
+  update(job.id, { status: 'uploading', sent })
+  await pool(missing, 4, async (m) => {
+    const c = byHash.get(m.hash)
+    if (!c) throw new Error('server asked for a chunk this file does not have')
+    let body: Blob | Uint8Array<ArrayBuffer> = file.slice(
+      c.offset,
+      c.offset + c.length,
+    )
+    if (c.encoding === 'zstd') {
+      const { stored } = await encodeChunk(
+        new Uint8Array(await body.arrayBuffer()),
+      )
+      // The checksum the server signed was computed over these bytes in the worker.
+      if (stored.length !== c.storedSize)
+        throw new Error('compressing a chunk gave a different result')
+      body = stored as Uint8Array<ArrayBuffer>
+    }
+    await fetchRetry(m.url, { method: 'PUT', headers: m.headers, body, signal })
+    sent += c.length
+    update(job.id, { sent })
+  })
+  update(job.id, { status: 'committing' })
+  const res = await uploads.commitUpload({ sessionId }, { signal })
+  await dropPending(sessionId)
+  update(job.id, {
+    status: 'done',
+    sent: file.size,
+    savedAs: res.conflictedCopy ? res.file?.name : undefined,
+  })
+}
+
+/** Runs one job with cancel and error handling; body returns the session id once known. */
+async function runJob(
+  job: Job,
+  body: (
+    signal: AbortSignal,
+    setSession: (id: string) => void,
+  ) => Promise<void>,
+) {
   const ctl = new AbortController()
   controllers.set(job.id, ctl)
-  const { signal } = ctl
   let sessionId = ''
   try {
+    await body(ctl.signal, (id) => {
+      sessionId = id
+      activeSessions.add(id)
+    })
+  } catch (e) {
+    if (ctl.signal.aborted) {
+      update(job.id, { status: 'cancelled' })
+      if (sessionId) {
+        uploads.abortUpload({ sessionId }).catch(() => {})
+        dropPending(sessionId)
+      }
+    } else {
+      // The pending record stays, so a network failure can be resumed later.
+      update(job.id, { status: 'error', error: errorText(e) ?? String(e) })
+    }
+  } finally {
+    controllers.delete(job.id)
+    activeSessions.delete(sessionId)
+    queryClient.invalidateQueries({ queryKey: ['folder'] })
+    listeners.forEach((l) => l()) // lets the resume banner re-check what is pending
+  }
+}
+
+function addJob(file: File): Job {
+  const job: Job = {
+    id: crypto.randomUUID(),
+    name: file.name,
+    size: file.size,
+    sent: 0,
+    status: 'hashing',
+  }
+  jobs = [...jobs, job]
+  listeners.forEach((l) => l())
+  return job
+}
+
+function uploadOne(job: Job, file: File, parentId: string) {
+  return runJob(job, async (signal, setSession) => {
     const chunks = await hashInWorker(file, signal)
     const start = await uploads.startUpload(
       {
@@ -114,70 +210,67 @@ async function uploadOne(job: Job, file: File, parentId: string) {
         chunks: chunks.map((c) => ({
           hash: c.hash,
           size: BigInt(c.length),
-          encoding: 'raw', // zstd per chunk arrives in CP3
-          storedSize: BigInt(c.length),
+          encoding: c.encoding,
+          storedSize: BigInt(c.storedSize),
           checksumSha256: c.sha256,
         })),
         idempotencyKey: crypto.randomUUID(),
       },
       { signal },
     )
-    sessionId = start.sessionId
-    const byHash = new Map(chunks.map((c) => [c.hash, c]))
-    const missingBytes = start.missing.reduce(
-      (n, m) => n + (byHash.get(m.hash)?.length ?? 0),
-      0,
+    setSession(start.sessionId)
+    await savePending({
+      sessionId: start.sessionId,
+      name: file.name,
+      size: file.size,
+      lastModified: file.lastModified,
+      parentId,
+      chunks,
+      expiresAt: Number(start.expiresAt?.seconds ?? 0n) * 1000,
+    })
+    await sendAndCommit(
+      job,
+      file,
+      chunks,
+      start.sessionId,
+      start.missing,
+      signal,
     )
-    let sent = file.size - missingBytes // chunks the server already has count as sent
-    update(job.id, { status: 'uploading', sent })
-    await pool(start.missing, 4, async (m) => {
-      const c = byHash.get(m.hash)
-      if (!c)
-        throw new Error('server asked for a chunk this file does not have')
-      await fetchRetry(m.url, {
-        method: 'PUT',
-        headers: m.headers,
-        body: file.slice(c.offset, c.offset + c.length),
-        signal,
-      })
-      sent += c.length
-      update(job.id, { sent })
-    })
-    update(job.id, { status: 'committing' })
-    const res = await uploads.commitUpload({ sessionId }, { signal })
-    update(job.id, {
-      status: 'done',
-      sent: file.size,
-      savedAs: res.conflictedCopy ? res.file?.name : undefined,
-    })
-  } catch (e) {
-    if (signal.aborted) {
-      update(job.id, { status: 'cancelled' })
-      if (sessionId) uploads.abortUpload({ sessionId }).catch(() => {})
-    } else {
-      update(job.id, { status: 'error', error: errorText(e) ?? String(e) })
-    }
-  } finally {
-    controllers.delete(job.id)
-  }
+  })
 }
 
 /** Uploads files one after another into parentId ('' = root of the caller's namespace). */
 export async function startUploads(files: File[], parentId: string) {
-  const added = files.map((f) => ({
-    job: {
-      id: crypto.randomUUID(),
-      name: f.name,
-      size: f.size,
-      sent: 0,
-      status: 'hashing' as const,
-    },
-    file: f,
-  }))
-  jobs = [...jobs, ...added.map((a) => a.job)]
-  listeners.forEach((l) => l())
-  for (const { job, file } of added) {
-    await uploadOne(job, file, parentId)
-    queryClient.invalidateQueries({ queryKey: ['folder'] })
-  }
+  const added = files.map((f) => ({ job: addJob(f), file: f }))
+  for (const { job, file } of added) await uploadOne(job, file, parentId)
+}
+
+/**
+ * Resumes an interrupted upload with the file the user picked again: it must be the same
+ * file (size, modification time and every chunk hash), then only missing chunks are sent.
+ */
+export async function resumeUpload(p: Pending, file: File) {
+  const job = addJob(file)
+  await runJob(job, async (signal, setSession) => {
+    setSession(p.sessionId)
+    if (file.size !== p.size || file.lastModified !== p.lastModified)
+      throw new Error(`That isn't the same file as “${p.name}”.`)
+    const chunks = await hashInWorker(file, signal)
+    if (
+      chunks.length !== p.chunks.length ||
+      chunks.some((c, i) => c.hash !== p.chunks[i].hash)
+    )
+      throw new Error(`That file changed since “${p.name}” started uploading.`)
+    const s = await uploads.getUploadSession(
+      { sessionId: p.sessionId },
+      { signal },
+    )
+    if (s.status !== 'open') {
+      await dropPending(p.sessionId)
+      if (s.status === 'committed')
+        return update(job.id, { status: 'done', sent: file.size })
+      throw new Error('That upload expired; upload the file again.')
+    }
+    await sendAndCommit(job, file, chunks, p.sessionId, s.missing, signal)
+  })
 }
