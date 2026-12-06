@@ -73,7 +73,7 @@ tidy: ## go mod tidy in every module
 .PHONY: e2e
 # Needs `make dev` and a free :8080 (stop `make server`). Builds and starts the API with a high
 # login rate limit, runs Playwright (desktop + phone projects), then stops the API.
-e2e: ## Run Playwright end-to-end tests against a freshly built API server
+e2e: wasm ## Run Playwright end-to-end tests against a freshly built API server
 	go build -o bin/ ./server/cmd/server
 	@set -e; LOGIN_RATE_LIMIT_PER_MINUTE=1000 ./bin/server & pid=$$!; trap 'kill $$pid' EXIT; \
 	for i in $$(seq 30); do curl -sf http://localhost:8080/healthz >/dev/null && break; sleep 1; done; \
