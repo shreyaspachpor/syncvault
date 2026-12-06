@@ -145,3 +145,29 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Deleted folders that already contain a live file (from the old CP2 race) stay in trash until CP7's "recreate the folder around it".
 
 **Benchmarks:** n/a
+
+## CP5: Change log and realtime (2026-12-07)
+
+**Built**
+
+- `change_log` written in the same transaction as every tree mutation (create folder, commit, move, delete incl. subtree, restore, restore version, permanent delete, retention purge); `device_cursors`; compaction after 90 days with a per-namespace floor so older cursors get `CURSOR_EXPIRED`.
+- `SyncService`: `ListChanges` (seq order, pages of ≤1000, `has_more`, current file state per change), `WatchChanges` (server stream; one Valkey subscription per instance fanned out in-process; heartbeat every 25 s refreshing `presence:device:{id}`; revoking a device closes its streams on every instance), `GetTreeHash` (pkg/merkle over live rows, cached in Valkey `merkle:{ns}` tagged with the seq it was computed at).
+- `pkg/merkle`: folder hashing and a level-by-level diff, tested against brute force over 2000 random tree pairs; `GetTreeHash` is tested against a brute-force recomputation.
+- Web: one live stream per tab; on an event it reads `ListChanges` from its cursor and refreshes affected views; reconnects with backoff, polls every 60 s while disconnected, pauses in hidden tabs; "Live / Reconnecting…" indicator.
+- Tests: change rows per mutation (and none on rollback), paging over 2500 changes, `CURSOR_EXPIRED` after compaction, fan-out across two server instances (~10 ms), revocation closing a stream on the other instance, tree-hash vs brute force; Playwright 32/32 incl. live updates across two tabs and two devices.
+
+**Decisions for your review** (ADR 0007, made autonomously)
+
+- Change rows are written while holding the namespace tree lock, so seq order equals commit order and cursors never skip a row.
+- New table `change_log_floor` (not in the spec) records how far compaction has gone per namespace.
+- A new stream first sends each watched namespace's current seq; afterwards only the latest seq per namespace is kept for slow clients (no unbounded backlog).
+- A client cancelling any RPC is now a quiet `Canceled`, not a logged internal error.
+- `ListChanges` returns each file's current state; chunk lists come from `GetDownloadPlan` rather than inline (keeps the change page small).
+
+**Known gaps**
+
+- A Valkey disconnect/reconnect of the hub subscription is not tested.
+- The first `GetTreeHash` after a change recomputes the whole namespace tree (fine at current scale).
+- The web's hidden-tab pause, 60 s poll and `CURSOR_EXPIRED` path have no automated test.
+
+**Benchmarks:** n/a
