@@ -78,3 +78,16 @@ e2e: ## Run Playwright end-to-end tests against a freshly built API server
 	@set -e; LOGIN_RATE_LIMIT_PER_MINUTE=1000 ./bin/server & pid=$$!; trap 'kill $$pid' EXIT; \
 	for i in $$(seq 30); do curl -sf http://localhost:8080/healthz >/dev/null && break; sleep 1; done; \
 	npm --prefix web run e2e
+
+# TinyGo >= 0.45 (needs wasm-opt from binaryen on PATH). Conservative GC: BLAKE3 allocates per call,
+# so -gc=leaking grew wasm memory ~128 MiB per GiB hashed; this stays flat at 16 MiB. -opt=2 over -opt=z:
+# ~190 vs ~120 MiB/s chunk+hash in Node for +3 KB (22 KB module).
+TINYGO_FLAGS := -target=wasm-unknown -opt=2 -no-debug -scheduler=none -gc=conservative
+
+.PHONY: wasm test-wasm
+wasm: ## Build pkg/chunker to WebAssembly with TinyGo (web/public/chunker.wasm)
+	tinygo build $(TINYGO_FLAGS) -o web/public/chunker.wasm ./pkg/wasm
+	@wc -c < web/public/chunker.wasm | awk '{printf "chunker.wasm: %d bytes\n", $$1}'
+
+test-wasm: wasm ## Check the WASM chunker against the Go golden vectors
+	npm --prefix web run test:wasm

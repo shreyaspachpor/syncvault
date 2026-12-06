@@ -10,7 +10,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:wasm": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test src/chunker/golden.test.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",
