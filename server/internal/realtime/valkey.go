@@ -1,40 +1,52 @@
-// Package realtime fans change notifications out through Valkey (CP5).
+// Package realtime owns the Valkey connection: rate limits now, change fan-out in CP5.
 package realtime
 
 import (
-	"bufio"
 	"context"
-	"fmt"
-	"net"
-	"strings"
-	"time"
+	"sync"
+
+	"github.com/valkey-io/valkey-go"
 )
 
-// PingValkey checks that Valkey answers PING.
-// shortcut: raw PING with no AUTH/TLS, replace with the Valkey client chosen in CP5
-func PingValkey(ctx context.Context, addr string) error {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", addr)
+// Valkey connects on first use, so the server starts (and /readyz reports) while Valkey is down;
+// valkey.NewClient itself fails fast when it cannot dial.
+type Valkey struct {
+	addr string
+	mu   sync.Mutex
+	c    valkey.Client
+}
+
+// NewValkey returns a lazily connecting client for addr (host:port).
+func NewValkey(addr string) *Valkey { return &Valkey{addr: addr} }
+
+// Client returns the shared client, dialing if no connection has been made yet.
+func (v *Valkey) Client() (valkey.Client, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.c == nil {
+		c, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{v.addr}})
+		if err != nil {
+			return nil, err
+		}
+		v.c = c
+	}
+	return v.c, nil
+}
+
+// Ping checks that Valkey answers.
+func (v *Valkey) Ping(ctx context.Context) error {
+	c, err := v.Client()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = conn.Close() }()
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(3 * time.Second)
+	return c.Do(ctx, c.B().Ping().Build()).Error()
+}
+
+// Close releases the connection, if one was made.
+func (v *Valkey) Close() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.c != nil {
+		v.c.Close()
 	}
-	if err := conn.SetDeadline(deadline); err != nil {
-		return err
-	}
-	if _, err := conn.Write([]byte("*1\r\n$4\r\nPING\r\n")); err != nil {
-		return err
-	}
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil {
-		return err
-	}
-	if strings.TrimRight(line, "\r\n") != "+PONG" {
-		return fmt.Errorf("unexpected PING reply %q", line)
-	}
-	return nil
 }

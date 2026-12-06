@@ -22,7 +22,12 @@ jobs:
           install-only: true
       - name: golangci-lint
         run: for m in pkg server client sim; do (cd $m && golangci-lint run ./...); done
-      - name: Test (race)
+      - name: sqlc generated code is up to date
+        run: |
+          make sqlc
+          git diff --exit-code -- server/internal/db
+          test -z "$(git status --porcelain -- server/internal/db)"
+      - name: Test (race) # integration tests start Postgres and Valkey with testcontainers (Docker is on the runner)
         run: go test -race ./pkg/... ./server/... ./client/... ./sim/...
       - name: Build server and clients
         run: |
@@ -53,6 +58,69 @@ jobs:
       - run: npm run build
       - run: npm audit --audit-level=high
 
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgres://syncvault:syncvault@localhost:5432/syncvault?sslmode=disable
+      VALKEY_ADDR: localhost:6379
+      S3_ENDPOINT: http://localhost:8333
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: syncvault-dev
+      S3_SECRET_KEY: syncvault-dev-secret
+      WEB_ORIGIN: http://localhost:5173
+      S3_PUBLIC_ENDPOINT: http://localhost:5173
+      LOGIN_RATE_LIMIT_PER_MINUTE: "1000"
+      TINYGO_VERSION: 0.45.0
+      BINARYEN_VERSION: version_134.a
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --prefix web
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: npx --prefix web playwright install --with-deps chromium
+      - name: Install TinyGo and wasm-opt
+        run: |
+          curl -sSfL -o tinygo.deb "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo_${TINYGO_VERSION}_amd64.deb"
+          sudo dpkg -i tinygo.deb
+          curl -sSfL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+      - name: Build the WASM chunker (uploads hash with it)
+        run: make wasm
+      - name: Start dev stack
+        run: docker compose -f deploy/docker-compose.yml up -d --wait postgres valkey seaweedfs
+      - name: Start API server
+        run: |
+          go build -o bin/server ./server/cmd/server
+          JWT_SECRET="$(openssl rand -hex 32)" nohup bin/server > server.log 2>&1 &
+          for _ in $(seq 60); do
+            curl -fsS http://localhost:8080/readyz && exit 0
+            sleep 1
+          done
+          echo "server not ready after 60s"; cat server.log; exit 1
+      - run: npm --prefix web run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report
+            server.log
+          if-no-files-found: ignore
+
   proto:
     runs-on: ubuntu-latest
     steps:
@@ -78,3 +146,29 @@ jobs:
       - name: buf breaking
         if: github.event_name == 'pull_request'
         run: web/node_modules/.bin/buf breaking --against '.git#branch=origin/${{ github.base_ref }}'
+
+  wasm:
+    runs-on: ubuntu-latest
+    env:
+      TINYGO_VERSION: 0.45.0
+      BINARYEN_VERSION: version_134.a
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install TinyGo and wasm-opt
+        run: |
+          curl -sSfL -o tinygo.deb "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo_${TINYGO_VERSION}_amd64.deb"
+          sudo dpkg -i tinygo.deb
+          curl -sSfL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+      - run: npm ci --prefix web
+      - name: WASM chunker matches the Go golden vectors
+        run: make test-wasm
