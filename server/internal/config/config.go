@@ -2,8 +2,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 )
 
 // Config holds every server setting; see .env.example for meanings.
@@ -15,6 +17,10 @@ type Config struct {
 	S3Region    string
 	S3AccessKey string
 	S3SecretKey string
+	JWTSecret   []byte
+	WebOrigin   string
+	// LoginRateLimit is password-login attempts allowed per minute, per IP and per email.
+	LoginRateLimit int
 }
 
 // Load reads the environment. Secrets have no defaults: a missing one is an error.
@@ -41,9 +47,19 @@ func Load() (Config, error) {
 		S3Region:    opt("S3_REGION", "us-east-1"),
 		S3AccessKey: req("S3_ACCESS_KEY"),
 		S3SecretKey: req("S3_SECRET_KEY"),
+		JWTSecret:   []byte(req("JWT_SECRET")),
+		WebOrigin:   req("WEB_ORIGIN"),
 	}
 	if len(missing) > 0 {
 		return Config{}, fmt.Errorf("missing required environment variables: %v", missing)
+	}
+	n, err := strconv.Atoi(opt("LOGIN_RATE_LIMIT_PER_MINUTE", "5"))
+	if err != nil || n < 1 {
+		return Config{}, errors.New("LOGIN_RATE_LIMIT_PER_MINUTE must be an integer >= 1")
+	}
+	c.LoginRateLimit = n
+	if len(c.JWTSecret) < 32 {
+		return Config{}, errors.New("JWT_SECRET must be at least 32 bytes")
 	}
 	return c, nil
 }
