@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "syncvault-dev",
+      "credentials": [{ "accessKey": "syncvault-dev", "secretKey": "syncvault-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
