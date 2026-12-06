@@ -97,6 +97,7 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 	}
 
 	var out *v1.CommitUploadResponse
+	var seq int64
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		// Serialises with Delete and Move, so a new file never lands in a folder being deleted.
 		if err := q.LockNamespaceTree(ctx, sess.NamespaceID); err != nil {
@@ -120,6 +121,13 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 		if err := s.writeVersion(ctx, q, sess, id, fileID, version, origin, refs, uniq, stored); err != nil {
 			return err
 		}
+		action := "update"
+		if version == 1 { // a new file or a conflicted copy
+			action = "create"
+		}
+		if seq, err = files.Changes(ctx, q, sess.NamespaceID, []pgtype.UUID{fileID}, action, version, sess.DeviceID); err != nil {
+			return err
+		}
 		f, err := q.GetFileInfo(ctx, fileID)
 		if err != nil {
 			return err
@@ -131,6 +139,9 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 		}
 		return q.FinishUploadSession(ctx, db.FinishUploadSessionParams{ID: sess.ID, Status: "committed", Result: result})
 	})
+	if err == nil {
+		files.Publish(ctx, s.log, s.vk, sess.NamespaceID, seq)
+	}
 	return out, err
 }
 
@@ -233,6 +244,5 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 			return err
 		}
 	}
-	// CP5: append the change_log row here, in this transaction.
 	return q.SetCurrentVersion(ctx, db.SetCurrentVersionParams{ID: fileID, VersionNo: version, Size: sess.Size})
 }
