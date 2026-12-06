@@ -91,6 +91,39 @@ One entry per finished checkpoint.
 
 **Benchmarks:** chunker FastCDC + BLAKE3 ≈ 970 MiB/s per core (Go, 64 MiB input); WASM module 22 KB.
 
+## CP3: Chunking, dedup and compression (2026-12-07)
+
+**Built**
+
+- `pkg/chunker`: FastCDC (min 256 KiB, avg 1 MiB, max 4 MiB, normalisation 2) with a committed gear table (splitmix64, seed "SYNCVAUL"), BLAKE3 chunk IDs, golden vectors, property tests (determinism, reassembly, ≤3 chunks change after an insert/delete in 100 MiB, streaming == batch) and a fuzz test.
+- `pkg/compress`: zstd per chunk only when it saves ≥5%, decode bounded to 4 MiB (no decompression bombs), pinned cross-language vectors.
+- WebAssembly via TinyGo: `chunker.wasm` (22 KB) for chunking/hashing and a lazily loaded `zstd.wasm` (229 KB, ~110 KB gzipped) built from the same Go code, so browser and desktop produce byte-identical chunks and stored bytes. CI checks the golden vectors in both Go and WASM.
+- Full StartUpload/CommitUpload flow uploads only missing chunks (dedup per namespace; CP2 already used it). The web now stores zstd when it helps and decodes zstd on download.
+- Resumable uploads after a reloaded page: in-flight sessions persisted in IndexedDB; re-selecting the file verifies size, lastModified and every chunk hash, then sends only what `GetUploadSession` reports missing.
+- `make bench` writes `docs/bench/results.md`; the delta-sync bench runs through the real protocol against Postgres, Valkey and SeaweedFS.
+
+**Decisions for your review** (made autonomously)
+
+- zstd in the browser is a TinyGo build of `pkg/compress` (no JS dependency). It uses `-gc=leaking` (conservative GC stalled for seconds) and replaces the instance once it passes 256 MiB of memory.
+- Web chunks are zstd-encoded twice (while hashing, and again at PUT time) to avoid holding compressed chunks in memory; the encoder is deterministic and stored sizes are asserted.
+- Resume requires re-selecting the file (browsers cannot reopen files); File System Access handles were not used.
+- The delta-sync bench asserts the spec's target only for the in-place 1 MiB overwrite; insert and delete are reported.
+
+**Known gaps**
+
+- The delta-sync bench is not run in CI (about 50 s and 1 GiB RAM); `make bench` runs it locally.
+- Browser memory with the leaking zstd module was measured in Node only; Safari/WebKit untested.
+
+**Benchmarks** (`make bench`, i7-1260P, Go 1.27.4; see docs/bench/results.md)
+
+| Edit to a 500 MiB file        |            Bytes uploaded |
+| ----------------------------- | ------------------------: |
+| overwrite 1 MiB in the middle | 2.48 MiB (target < 5 MiB) |
+| insert 1 MiB in the middle    |                  2.21 MiB |
+| delete 1 MiB                  |                  4.63 MiB |
+
+Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 500 MiB/s).
+
 ## CP4: Versions and trash (2026-12-07)
 
 **Built**
