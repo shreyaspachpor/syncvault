@@ -199,8 +199,9 @@ All IDs are UUIDv7 from PostgreSQL 18's uuidv7() unless noted; every table has `
 | `files` | `id`, `namespace_id`, `parent_id` (null at root), `name`, `is_dir`, `current_version`, `size`, `deleted_at` | Unique (`namespace_id`, `parent_id`, lower(`name`)) where not deleted |
 | `file_versions` | `id`, `file_id`, `version_no`, `size`, `content_hash`, `created_by_user`, `created_by_device`, `origin` (`upload`, `restore`, `conflict`) | Unique (`file_id`, `version_no`); `content_hash` = BLAKE3 of the ordered chunk hash list |
 | `version_chunks` | `version_id`, `idx`, `chunk_hash`, `offset`, `length` | Primary key (`version_id`, `idx`) |
-| `chunks` | `namespace_id`, `hash`, `size`, `storage_key`, `ref_count`, `last_referenced_at` | Primary key (`namespace_id`, `hash`); dedup happens per namespace |
-| `upload_sessions` | `id`, `namespace_id`, `user_id`, `device_id`, `file_id` (null for new files), `parent_id`, `name`, `base_version`, `chunk_list` (jsonb), `status`, `expires_at` | Lets an interrupted upload resume; expires after 24 hours |
+| `chunks` | `namespace_id`, `hash`, `size`, `stored_size`, `encoding` (`raw` or `zstd`), `storage_key`, `ref_count`, `last_referenced_at` | Primary key (`namespace_id`, `hash`); dedup happens per namespace; `stored_size` is what quotas count (ADR 0005) |
+| `upload_sessions` | `id`, `namespace_id`, `user_id`, `device_id`, `file_id` (null for new files), `parent_id`, `name`, `base_version`, `chunk_list` (jsonb), `size`, `status`, `result` (jsonb), `expires_at` | Lets an interrupted upload resume; expires after 24 hours; `result` makes a repeated commit return the first answer (ADR 0005) |
+| `idempotency_keys` | `user_id`, `key`, `procedure`, `response`, `created_at` | Primary key (`user_id`, `key`); stored response of a mutating RPC, kept 24 hours (ADR 0005) |
 | `change_log` | `seq` (bigserial), `namespace_id`, `file_id`, `action` (`create`, `update`, `move`, `delete`, `restore`), `version_no`, `actor_device_id`, `at` | Append-only; devices sync from it |
 | `device_cursors` | `device_id`, `namespace_id`, `last_seq` | Where each device has read up to |
 | `public_links` | `id`, `token_hash`, `file_id`, `created_by`, `password_hash` (nullable), `expires_at`, `max_downloads`, `download_count`, `revoked_at` | Token itself is shown once and never stored in plain text |
