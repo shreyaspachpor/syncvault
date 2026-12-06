@@ -1,0 +1,20 @@
+version: "2"
+linters:
+  # "standard" = errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    paths:
+      - proto/gen
+formatters:
+  enable:
+    - gofmt
+    - goimports
