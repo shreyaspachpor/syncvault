@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "google/protobuf/timestamp.proto";
+import "syncvault/v1/files.proto";
+
+// SyncService lets devices learn about changes: a per-namespace change log with cursors,
+// a push stream that says "namespace changed", and Merkle folder hashes for anti-entropy.
+service SyncService {
+  // Entries in seq order after since_seq. Fails with CURSOR_EXPIRED (out_of_range) when since_seq
+  // is older than the compacted log; the client then falls back to a Merkle resync.
+  rpc ListChanges(ListChangesRequest) returns (ListChangesResponse);
+  // Server stream: an event whenever a watched namespace gets a new seq, plus a heartbeat every 25 s.
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+  // A folder's Merkle hash and its children's hashes (see pkg/merkle).
+  rpc GetTreeHash(GetTreeHashRequest) returns (GetTreeHashResponse);
+}
+
+message Change {
+  int64 seq = 1;
+  string namespace_id = 2;
+  string file_id = 3;
+  // "create", "update", "move", "delete" or "restore".
+  string action = 4;
+  // The version this change produced; 0 for folders and pure moves/deletes.
+  int64 version_no = 5;
+  string actor_device_id = 6;
+  google.protobuf.Timestamp at = 7;
+  // The file's CURRENT state (not as of this change), so a client can apply only the final state per file.
+  FileInfo file = 8;
+  // True when the file is currently deleted (in the trash or purged).
+  bool deleted = 9;
+}
+
+message ListChangesRequest {
+  // Empty means the caller's root namespace.
+  string namespace_id = 1;
+  int64 since_seq = 2;
+  // Default and maximum 1000.
+  int32 limit = 3;
+}
+
+message ListChangesResponse {
+  repeated Change changes = 1;
+  bool has_more = 2;
+  // The cursor to store: the seq of the last returned change (or since_seq if none).
+  int64 last_seq = 3;
+}
+
+message WatchChangesRequest {
+  // Empty watches every namespace the caller is a member of.
+  repeated string namespace_ids = 1;
+}
+
+message WatchChangesResponse {
+  string namespace_id = 1;
+  int64 seq = 2;
+  // True for keep-alive events (namespace_id and seq are then empty).
+  bool heartbeat = 3;
+}
+
+message TreeEntry {
+  string id = 1;
+  string name = 2;
+  bool is_dir = 3;
+  // Folder Merkle hash or file content_hash (BLAKE3 hex).
+  string hash = 4;
+}
+
+message GetTreeHashRequest {
+  // Empty means the caller's root namespace.
+  string namespace_id = 1;
+  // Empty means the namespace root.
+  string folder_id = 2;
+}
+
+message GetTreeHashResponse {
+  string hash = 1;
+  repeated TreeEntry children = 2;
+}
