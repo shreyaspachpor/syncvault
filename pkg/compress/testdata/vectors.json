@@ -1,0 +1,48 @@
+[
+  {
+    "name": "text",
+    "text": "syncvault ",
+    "seed": 0,
+    "size": 1000000,
+    "mask": 0,
+    "encoding": "zstd",
+    "stored_size": 133,
+    "stored_hash": "1176d43daf82fbeea92625477e00c804dd941d5cb1f79fc53946a1a782efb72e"
+  },
+  {
+    "name": "random",
+    "seed": 1,
+    "size": 1048576,
+    "mask": 255,
+    "encoding": "raw",
+    "stored_size": 1048576,
+    "stored_hash": "5884b8d317e0e8a32b8583a37b92447ebb3622ef64b8970ca65628fb42486608"
+  },
+  {
+    "name": "low-entropy",
+    "seed": 2,
+    "size": 262144,
+    "mask": 15,
+    "encoding": "raw",
+    "stored_size": 262144,
+    "stored_hash": "0b601d454cc60b2a798f7c1d1dfe7de5b4b1be7af8f5c5340dab627268044013"
+  },
+  {
+    "name": "max-size",
+    "seed": 3,
+    "size": 4194304,
+    "mask": 7,
+    "encoding": "zstd",
+    "stored_size": 1885516,
+    "stored_hash": "7a4f0b8533ca82dd97c928a16fbd720d0af7e8531e1776846fd93dd80a6fdc38"
+  },
+  {
+    "name": "empty",
+    "seed": 4,
+    "size": 0,
+    "mask": 255,
+    "encoding": "raw",
+    "stored_size": 0,
+    "stored_hash": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+  }
+]

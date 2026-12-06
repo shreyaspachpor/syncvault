@@ -64,8 +64,10 @@ build: ## Build the server, the client for every platform, and the web app into 
 sim: ## Run the sync simulator (SEED=<n> to replay one seed)
 	SEED=$(SEED) go test -count=1 -run . ./sim/...
 
+# Writes docs/bench/results.md (the README's numbers come from there). Needs Docker; SV_BENCH_MIB=<n> for a quicker run.
 bench: ## Run chunking and delta-sync benchmarks
 	go test -run '^$$' -bench . ./pkg/...
+	SV_BENCH=1 SV_BENCH_MIB=$(SV_BENCH_MIB) go test -count=1 -timeout 20m -run '^TestDeltaSyncBench$$' -v ./server/cmd/server
 
 tidy: ## go mod tidy in every module
 	@set -e; for m in $(MODULES); do (cd $$m && go mod tidy); done
@@ -83,11 +85,16 @@ e2e: wasm ## Run Playwright end-to-end tests against a freshly built API server
 # so -gc=leaking grew wasm memory ~128 MiB per GiB hashed; this stays flat at 16 MiB. -opt=2 over -opt=z:
 # ~190 vs ~120 MiB/s chunk+hash in Node for +3 KB (22 KB module).
 TINYGO_FLAGS := -target=wasm-unknown -opt=2 -no-debug -scheduler=none -gc=conservative
+# zstd (pkg/compress) uses -gc=leaking: under the conservative GC, klauspost's per-call allocations
+# caused multi-second pauses. Memory grows ~15 MiB per 4 MiB chunk, so web/src/chunker/zstd.ts swaps
+# in a fresh instance past 256 MiB. -opt=z: 229 KB (~110 KB gzipped).
+ZSTD_FLAGS := -target=wasm-unknown -opt=z -no-debug -scheduler=none -gc=leaking
 
 .PHONY: wasm test-wasm
-wasm: ## Build pkg/chunker to WebAssembly with TinyGo (web/public/chunker.wasm)
+wasm: ## Build pkg/chunker and pkg/compress to WebAssembly with TinyGo (web/public/*.wasm)
 	tinygo build $(TINYGO_FLAGS) -o web/public/chunker.wasm ./pkg/wasm
-	@wc -c < web/public/chunker.wasm | awk '{printf "chunker.wasm: %d bytes\n", $$1}'
+	tinygo build $(ZSTD_FLAGS) -o web/public/zstd.wasm ./pkg/wasm/zstd
+	@wc -c web/public/chunker.wasm web/public/zstd.wasm | head -2
 
-test-wasm: wasm ## Check the WASM chunker against the Go golden vectors
+test-wasm: wasm ## Check the WASM chunker and zstd against the Go golden vectors
 	npm --prefix web run test:wasm
