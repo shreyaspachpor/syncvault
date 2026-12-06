@@ -1,0 +1,14 @@
+# Hot reload for `make server`: go tool air -c .air.toml (run from server/).
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/server.exe ./cmd/server"
+  entrypoint = ["./tmp/server.exe"]
+  include_ext = ["go"]
+  exclude_dir = ["tmp"]
+  delay = 500
+  send_interrupt = true
+
+[log]
+  time = true
