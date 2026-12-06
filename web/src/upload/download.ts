@@ -2,9 +2,9 @@ import { files } from '../api'
 import { blake3Hex } from './hashing'
 import { fetchRetry, pool } from './uploads'
 
-/** Downloads the current version of a file, verifying every chunk's BLAKE3 hash, and saves it. */
-export async function downloadFile(fileId: string) {
-  const plan = await files.getDownloadPlan({ fileId })
+/** Downloads a version of a file (0 = current), verifying every chunk's BLAKE3 hash, and saves it. */
+export async function downloadFile(fileId: string, versionNo = 0n) {
+  const plan = await files.getDownloadPlan({ fileId, versionNo })
   const parts: Uint8Array<ArrayBuffer>[] = new Array(plan.chunks.length)
   await pool(
     plan.chunks.map((c, i) => ({ c, i })),
