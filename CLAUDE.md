@@ -25,9 +25,11 @@ Go workspace (`go.work`) with modules `pkg`, `server`, `client` and `sim`, plus 
 | `make dev` / `make dev-down` | Start / stop Postgres, SeaweedFS, Valkey, Prometheus, Grafana (creates `.env` from `.env.example`) |
 | `make server` | API on :8080 with hot reload (`go tool air`, pinned in `server/go.mod`) |
 | `make web` | Vite on :5173 |
-| `make test` | `go test -race` over all modules |
+| `make test` | `go test -race` over all modules. Integration tests start Postgres and Valkey with testcontainers, so Docker must be running |
 | `make lint` | golangci-lint per module, buf lint, ESLint, Prettier check |
 | `make proto` | Regenerate code from `pkg/proto` with buf |
+| `make sqlc` | Regenerate `server/internal/db` from `server/queries` (sqlc Docker image) |
+| `make e2e` | Playwright tests (Chromium, desktop and phone viewports); needs `make dev` and `make server` running |
 | `make build` | Server, client for Windows/macOS/Linux, web build |
 | `make sim SEED=<n>` / `make bench` | Simulator replay / benchmarks |
 
@@ -38,7 +40,16 @@ Ports: API 8080, web 5173, Postgres 5432, SeaweedFS S3 8333 / master 9333, Valke
 - Protos live in `pkg/proto/syncvault/v1/`. Run `make proto` after editing, and commit the output; CI fails if it is stale and runs `buf breaking` on PRs.
 - Go output goes to `pkg/proto/gen/`. The protoc-gen-go and protoc-gen-connect-go plugins are `tool` directives in `pkg/go.mod`.
 - TS output goes to `web/src/gen/`, not `pkg/proto/`, so it resolves `@bufbuild/protobuf` from `web/node_modules`. buf and protoc-gen-es are web devDependencies.
+- SQL lives in `server/queries/*.sql`; `make sqlc` writes `server/internal/db`. Commit the output, since CI fails if it is stale. Migrations are goose files in `server/migrations/`, embedded and run on server startup.
 - Generated files are never hand-edited.
+
+## Settings
+
+All settings are environment variables listed in `.env.example`. CP1 added `JWT_SECRET` (at least 32 bytes) and `WEB_ORIGIN` (the web app origin; the WebAuthn RP ID is its hostname).
+
+## Known unverified
+
+- Passkeys in Safari: only Chromium is covered by Playwright. The user will test macOS/Safari later.
 
 ## Windows notes
 

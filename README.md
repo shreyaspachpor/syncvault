@@ -6,7 +6,7 @@ Go server and desktop client, React web app, PostgreSQL, SeaweedFS (S3 API) and 
 
 ## Status
 
-**CP0: scaffold and dev environment.** Health checks, the dev stack, CI and tooling are in place; features arrive checkpoint by checkpoint (see [progress](docs/progress.md)). Benchmarks will be published here once `make bench` measures them (CP3 and CP9).
+**CP1 in progress: accounts, sessions and devices.** Sign-up and login with a password or a passkey, rotating refresh tokens, and device management. CP0 (scaffold and dev environment) is done; features arrive checkpoint by checkpoint (see [progress](docs/progress.md)). Benchmarks will be published here once `make bench` measures them (CP3 and CP9).
 
 ## Run it locally
 
@@ -21,7 +21,9 @@ make web               # web app on http://localhost:5173
 
 Check it: `curl localhost:8080/healthz` and `curl localhost:8080/readyz`.
 
-Other targets: `make test`, `make lint`, `make proto`, `make build`, `make sim`, `make bench`. Run `make help` for the list.
+End-to-end tests: with `make dev` and `make server` running, install the browser once (`npx --prefix web playwright install chromium`), then run `make e2e`.
+
+Other targets: `make test` (needs Docker), `make lint`, `make proto`, `make sqlc`, `make build`, `make sim`, `make bench`. Run `make help` for the list.
 
 ## Docs
 

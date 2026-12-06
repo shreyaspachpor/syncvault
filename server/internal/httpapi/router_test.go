@@ -24,14 +24,14 @@ var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 func ok(context.Context) error { return nil }
 
 func TestHealthz(t *testing.T) {
-	code, body := get(t, NewRouter(quiet, nil), "/healthz")
+	code, body := get(t, NewRouter(quiet, nil, nil), "/healthz")
 	if code != http.StatusOK || !strings.Contains(body, `"ok"`) {
 		t.Fatalf("got %d %s", code, body)
 	}
 }
 
 func TestReadyzAllOK(t *testing.T) {
-	code, body := get(t, NewRouter(quiet, map[string]Check{"postgres": ok, "valkey": ok, "storage": ok}), "/readyz")
+	code, body := get(t, NewRouter(quiet, map[string]Check{"postgres": ok, "valkey": ok, "storage": ok}, nil), "/readyz")
 	if code != http.StatusOK {
 		t.Fatalf("got %d %s", code, body)
 	}
@@ -39,7 +39,7 @@ func TestReadyzAllOK(t *testing.T) {
 
 func TestReadyzFailureHidesError(t *testing.T) {
 	bad := func(context.Context) error { return errors.New("dial tcp 10.0.0.5:6379: secret detail") }
-	code, body := get(t, NewRouter(quiet, map[string]Check{"postgres": ok, "valkey": bad}), "/readyz")
+	code, body := get(t, NewRouter(quiet, map[string]Check{"postgres": ok, "valkey": bad}, nil), "/readyz")
 	if code != http.StatusServiceUnavailable {
 		t.Fatalf("want 503, got %d", code)
 	}
