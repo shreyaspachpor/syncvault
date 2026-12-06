@@ -17,6 +17,7 @@ import (
 
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
+	"github.com/shreyaspachpor/syncvault/server/internal/changes"
 	"github.com/shreyaspachpor/syncvault/server/internal/config"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/devices"
@@ -78,7 +79,7 @@ func run(log *slog.Logger) error {
 		// No WriteTimeout: WatchChanges streams and chunk downloads are long-lived.
 	}
 
-	go retention.Run(ctx, pool, log, cfg.RetentionInterval)
+	go retention.Run(ctx, pool, vk, log, cfg.RetentionInterval)
 
 	errc := make(chan error, 1)
 	go func() {
@@ -113,8 +114,15 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 	// A 50 GiB file is up to ~205k chunk refs (all but the last chunk are at least 256 KiB).
 	uploadOpts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(48<<20))
 	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(auth.NewService(pool, tokens, wa, vk, log, cfg.LoginRateLimit), opts)
-	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, log), opts)
-	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, log), opts)
-	upPath, upH := syncvaultv1connect.NewUploadServiceHandler(uploads.NewService(pool, blob, log), uploadOpts)
-	return httpapi.NewRouter(log, checks, map[string]http.Handler{authPath: authH, devPath: devH, filePath: fileH, upPath: upH}), nil
+	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, vk, log), opts)
+	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, vk, log), opts)
+	upPath, upH := syncvaultv1connect.NewUploadServiceHandler(uploads.NewService(pool, blob, vk, log), uploadOpts)
+	syncSvc := changes.NewService(pool, vk, realtime.NewHub(vk, log), log)
+	if cfg.WatchHeartbeat > 0 {
+		syncSvc.Heartbeat = cfg.WatchHeartbeat
+	}
+	syncPath, syncH := syncvaultv1connect.NewSyncServiceHandler(syncSvc, opts)
+	return httpapi.NewRouter(log, checks, map[string]http.Handler{
+		authPath: authH, devPath: devH, filePath: fileH, upPath: upH, syncPath: syncH,
+	}), nil
 }

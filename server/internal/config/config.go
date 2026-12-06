@@ -27,6 +27,8 @@ type Config struct {
 	LoginRateLimit int
 	// RetentionInterval is how often the trash and version retention job runs.
 	RetentionInterval time.Duration
+	// WatchHeartbeat overrides WatchChanges' 25 s keep-alive; tests only, not read from the environment.
+	WatchHeartbeat time.Duration
 }
 
 // Load reads the environment. Secrets have no defaults: a missing one is an error.

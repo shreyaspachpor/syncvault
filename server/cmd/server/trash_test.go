@@ -255,6 +255,11 @@ func TestRetentionJob(t *testing.T) {
 	if len(trash(t, tok)) != 0 {
 		t.Fatal("old trash survived")
 	}
+	var purged int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM change_log WHERE file_id = $1 AND action = 'delete' AND actor_device_id IS NULL`,
+		gone.GetFile().GetId()).Scan(&purged); err != nil || purged != 1 {
+		t.Fatalf("purge change rows: %d (%v)", purged, err)
+	}
 	var refs int
 	if err := pool.QueryRow(t.Context(), `SELECT ref_count FROM chunks WHERE namespace_id = $1 AND size = $2`, ns, len(b)).Scan(&refs); err != nil || refs != 0 {
 		t.Fatalf("pruned version's chunk: refs %d, %v", refs, err)
