@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 )
 
 // Config holds every server setting; see .env.example for meanings.
@@ -24,6 +25,8 @@ type Config struct {
 	WebOrigin        string
 	// LoginRateLimit is password-login attempts allowed per minute, per IP and per email.
 	LoginRateLimit int
+	// RetentionInterval is how often the trash and version retention job runs.
+	RetentionInterval time.Duration
 }
 
 // Load reads the environment. Secrets have no defaults: a missing one is an error.
@@ -62,6 +65,9 @@ func Load() (Config, error) {
 		return Config{}, errors.New("LOGIN_RATE_LIMIT_PER_MINUTE must be an integer >= 1")
 	}
 	c.LoginRateLimit = n
+	if c.RetentionInterval, err = time.ParseDuration(opt("RETENTION_INTERVAL", "1h")); err != nil || c.RetentionInterval <= 0 {
+		return Config{}, errors.New("RETENTION_INTERVAL must be a positive duration such as 1h")
+	}
 	c.S3PublicEndpoint = opt("S3_PUBLIC_ENDPOINT", c.S3Endpoint)
 	if len(c.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 bytes")
