@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "google/protobuf/timestamp.proto";
+import "syncvault/v1/auth.proto";
+
+// DeviceService manages the caller's devices. All RPCs require authentication.
+service DeviceService {
+  // Creates a new device for the signed-in user and returns a session bound to it
+  // (used by the desktop client's browser login in CP6).
+  rpc RegisterDevice(RegisterDeviceRequest) returns (RegisterDeviceResponse);
+  // Lists the caller's non-revoked devices.
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  rpc RenameDevice(RenameDeviceRequest) returns (RenameDeviceResponse);
+  // Revokes the device: its refresh-token families are revoked and its access tokens stop working immediately.
+  rpc RevokeDevice(RevokeDeviceRequest) returns (RevokeDeviceResponse);
+}
+
+message Device {
+  string id = 1;
+  string name = 2;
+  string platform = 3;
+  string client_version = 4;
+  google.protobuf.Timestamp last_seen_at = 5;
+  google.protobuf.Timestamp created_at = 6;
+  // True for the device the request was made from.
+  bool current = 7;
+}
+
+message RegisterDeviceRequest {
+  DeviceInfo device = 1;
+}
+
+message RegisterDeviceResponse {
+  Device device = 1;
+  Session session = 2;
+}
+
+message ListDevicesRequest {}
+
+message ListDevicesResponse {
+  repeated Device devices = 1;
+}
+
+message RenameDeviceRequest {
+  string device_id = 1;
+  string name = 2;
+}
+
+message RenameDeviceResponse {
+  Device device = 1;
+}
+
+message RevokeDeviceRequest {
+  string device_id = 1;
+}
+
+message RevokeDeviceResponse {}

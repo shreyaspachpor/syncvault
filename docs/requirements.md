@@ -189,16 +189,19 @@ All IDs are UUIDv7 from PostgreSQL 18's uuidv7() unless noted; every table has `
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `users` | `id`, `email` (unique, case-insensitive), `password_hash`, `display_name`, `root_namespace_id`, `quota_bytes` (default 5 GiB), `used_bytes` | `used_bytes` updated in the same transaction as chunk inserts and GC |
+| `users` | `id`, `email` (unique, case-insensitive), `password_hash` (nullable: null for passkey-only accounts, ADR 0002), `display_name`, `root_namespace_id`, `quota_bytes` (default 5 GiB), `used_bytes` | `used_bytes` updated in the same transaction as chunk inserts and GC |
 | `refresh_tokens` | `id`, `user_id`, `device_id`, `token_hash`, `family_id`, `expires_at`, `revoked_at` | Rotation with reuse detection: reuse of a rotated token revokes the whole family |
+| `passkeys` | `id`, `user_id`, `credential_id` (unique), `public_key`, `sign_count`, `transports`, `aaguid`, `backup_eligible`, `backup_state`, `attestation_type`, `name`, `last_used_at` | WebAuthn credentials; backup flags are validated by go-webauthn on login (ADR 0002) |
+| `webauthn_challenges` | `id`, `user_id` (nullable), `session` (jsonb), `expires_at` | In-flight passkey ceremony state; single use, 5-minute expiry, purged lazily (ADR 0002) |
 | `devices` | `id`, `user_id`, `name`, `platform`, `client_version`, `last_seen_at`, `revoked_at` | One row per installed client or browser |
 | `namespaces` | `id`, `kind` (`root` or `shared`), `owner_id`, `encrypted` (bool) |  |
 | `namespace_members` | `namespace_id`, `user_id`, `role` (`owner`, `editor`, `viewer`), `mount_parent_id`, `mount_name` | Where a shared namespace appears in the member's root tree |
 | `files` | `id`, `namespace_id`, `parent_id` (null at root), `name`, `is_dir`, `current_version`, `size`, `deleted_at` | Unique (`namespace_id`, `parent_id`, lower(`name`)) where not deleted |
 | `file_versions` | `id`, `file_id`, `version_no`, `size`, `content_hash`, `created_by_user`, `created_by_device`, `origin` (`upload`, `restore`, `conflict`) | Unique (`file_id`, `version_no`); `content_hash` = BLAKE3 of the ordered chunk hash list |
 | `version_chunks` | `version_id`, `idx`, `chunk_hash`, `offset`, `length` | Primary key (`version_id`, `idx`) |
-| `chunks` | `namespace_id`, `hash`, `size`, `storage_key`, `ref_count`, `last_referenced_at` | Primary key (`namespace_id`, `hash`); dedup happens per namespace |
-| `upload_sessions` | `id`, `namespace_id`, `user_id`, `device_id`, `file_id` (null for new files), `parent_id`, `name`, `base_version`, `chunk_list` (jsonb), `status`, `expires_at` | Lets an interrupted upload resume; expires after 24 hours |
+| `chunks` | `namespace_id`, `hash`, `size`, `stored_size`, `encoding` (`raw` or `zstd`), `storage_key`, `ref_count`, `last_referenced_at` | Primary key (`namespace_id`, `hash`); dedup happens per namespace; `stored_size` is what quotas count (ADR 0005) |
+| `upload_sessions` | `id`, `namespace_id`, `user_id`, `device_id`, `file_id` (null for new files), `parent_id`, `name`, `base_version`, `chunk_list` (jsonb), `size`, `status`, `result` (jsonb), `expires_at` | Lets an interrupted upload resume; expires after 24 hours; `result` makes a repeated commit return the first answer (ADR 0005) |
+| `idempotency_keys` | `user_id`, `key`, `procedure`, `response`, `created_at` | Primary key (`user_id`, `key`); stored response of a mutating RPC, kept 24 hours (ADR 0005) |
 | `change_log` | `seq` (bigserial), `namespace_id`, `file_id`, `action` (`create`, `update`, `move`, `delete`, `restore`), `version_no`, `actor_device_id`, `at` | Append-only; devices sync from it |
 | `device_cursors` | `device_id`, `namespace_id`, `last_seq` | Where each device has read up to |
 | `public_links` | `id`, `token_hash`, `file_id`, `created_by`, `password_hash` (nullable), `expires_at`, `max_downloads`, `download_count`, `revoked_at` | Token itself is shown once and never stored in plain text |
@@ -218,7 +221,7 @@ All IDs are UUIDv7 from PostgreSQL 18's uuidv7() unless noted; every table has `
 | Key | Type | Use |
 | --- | --- | --- |
 | `ns:{namespace_id}:changed` | pub/sub channel | Payload = latest `seq`; every server instance forwards it to open `WatchChanges` streams |
-| `rl:{scope}:{id}:{route}` | counter with TTL | Token-bucket rate limiting |
+| `rl:{scope}:{id}:{route}` | counter with TTL | Rate limiting; a fixed window (`INCR` + `EXPIRE`) in v1 (ADR 0004) |
 | `presence:device:{device_id}` | string with 60 s TTL | Online presence, refreshed by stream heartbeats |
 | `merkle:{namespace_id}` | hash | Cached folder hashes; invalidated on commit |
 
@@ -319,6 +322,7 @@ The API is a set of ConnectRPC services in `pkg/proto/syncvault/v1/*.proto`, gen
 ### Conventions
 
 - Auth: `Authorization: Bearer <access JWT>`; the JWT carries `user_id` and `device_id`. Access tokens live 15 minutes, refresh tokens 30 days.
+- Sessions: every session is bound to a device row; web sessions receive the refresh token only as an HttpOnly cookie, never in the response body ([ADR 0003](adr/0003-device-bound-sessions.md)).
 - Errors use Connect codes with a machine-readable reason in the error details: `VERSION_CONFLICT` (failed\_precondition), `QUOTA_EXCEEDED` and `RATE_LIMITED` (resource\_exhausted), `CURSOR_EXPIRED` (out\_of\_range), `NAME_INVALID` and `NAME_TAKEN` (invalid\_argument, already\_exists), plus the standard unauthenticated, permission\_denied and not\_found.
 - Rate limits: login 5 per minute per IP and email; `StartUpload` 120 per minute per device; public-link downloads 30 per minute per IP.
 - Every mutating RPC accepts an `idempotency_key`; retries with the same key return the original result.

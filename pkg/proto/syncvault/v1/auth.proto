@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// AuthService signs users up and in. Every session is bound to one device row.
+// Web sessions (device.platform == "web") receive the refresh token only as an
+// HttpOnly cookie; Session.refresh_token is then empty and Refresh/Logout read the cookie.
+service AuthService {
+  // Password sign-up. Creates the user, their root namespace and a device.
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  // Password login. Rate-limited to 5 per minute per IP and per email.
+  rpc Login(LoginRequest) returns (LoginResponse);
+  // Unauthenticated: starts passkey sign-up for a new account (email + display_name required).
+  // Authenticated: adds a passkey to the caller's account (email and display_name ignored).
+  rpc BeginPasskeyRegistration(BeginPasskeyRegistrationRequest) returns (BeginPasskeyRegistrationResponse);
+  rpc FinishPasskeyRegistration(FinishPasskeyRegistrationRequest) returns (FinishPasskeyRegistrationResponse);
+  // Empty email starts a discoverable-credential (username-less) login.
+  rpc BeginPasskeyLogin(BeginPasskeyLoginRequest) returns (BeginPasskeyLoginResponse);
+  rpc FinishPasskeyLogin(FinishPasskeyLoginRequest) returns (FinishPasskeyLoginResponse);
+  // Rotates the refresh token. Presenting an already-rotated token revokes its whole family.
+  rpc Refresh(RefreshRequest) returns (RefreshResponse);
+  // Revokes the presented refresh token's family and clears the web cookie.
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+}
+
+// DeviceInfo describes the device a session is created for.
+message DeviceInfo {
+  string name = 1;
+  // One of: web, windows, macos, linux, android, ios.
+  string platform = 2;
+  string client_version = 3;
+  // Optional: reuse an existing, non-revoked device of the same user instead of creating one.
+  string device_id = 4;
+}
+
+message Session {
+  string access_token = 1;
+  google.protobuf.Timestamp access_expires_at = 2;
+  // Empty for web sessions (delivered as an HttpOnly cookie instead).
+  string refresh_token = 3;
+  string user_id = 4;
+  string device_id = 5;
+}
+
+message RegisterRequest {
+  string email = 1;
+  string password = 2;
+  string display_name = 3;
+  DeviceInfo device = 4;
+}
+
+message RegisterResponse {
+  Session session = 1;
+}
+
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+  DeviceInfo device = 3;
+}
+
+message LoginResponse {
+  Session session = 1;
+}
+
+message BeginPasskeyRegistrationRequest {
+  string email = 1;
+  string display_name = 2;
+}
+
+message BeginPasskeyRegistrationResponse {
+  string challenge_id = 1;
+  // PublicKeyCredentialCreationOptionsJSON, for PublicKeyCredential.parseCreationOptionsFromJSON.
+  string options_json = 2;
+}
+
+message FinishPasskeyRegistrationRequest {
+  string challenge_id = 1;
+  // RegistrationResponseJSON from PublicKeyCredential.toJSON().
+  string credential_json = 2;
+  // Label shown in settings, e.g. "MacBook Touch ID".
+  string passkey_name = 3;
+  // Required for sign-up; ignored when adding a passkey to a signed-in account.
+  DeviceInfo device = 4;
+}
+
+message FinishPasskeyRegistrationResponse {
+  // Set only for passkey sign-up.
+  Session session = 1;
+}
+
+message BeginPasskeyLoginRequest {
+  string email = 1;
+}
+
+message BeginPasskeyLoginResponse {
+  string challenge_id = 1;
+  // PublicKeyCredentialRequestOptionsJSON, for PublicKeyCredential.parseRequestOptionsFromJSON.
+  string options_json = 2;
+}
+
+message FinishPasskeyLoginRequest {
+  string challenge_id = 1;
+  // AuthenticationResponseJSON from PublicKeyCredential.toJSON().
+  string credential_json = 2;
+  DeviceInfo device = 3;
+}
+
+message FinishPasskeyLoginResponse {
+  Session session = 1;
+}
+
+message RefreshRequest {
+  // Empty for web sessions: the cookie is used.
+  string refresh_token = 1;
+}
+
+message RefreshResponse {
+  Session session = 1;
+}
+
+message LogoutRequest {
+  // Empty for web sessions: the cookie is used.
+  string refresh_token = 1;
+}
+
+message LogoutResponse {}

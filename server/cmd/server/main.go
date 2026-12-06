@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -11,17 +12,25 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
+	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/config"
+	"github.com/shreyaspachpor/syncvault/server/internal/db"
+	"github.com/shreyaspachpor/syncvault/server/internal/devices"
+	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/httpapi"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
+	"github.com/shreyaspachpor/syncvault/server/internal/retention"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
+	"github.com/shreyaspachpor/syncvault/server/internal/uploads"
+	"github.com/shreyaspachpor/syncvault/server/migrations"
 )
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(httpapi.NewLogHandler(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(log); err != nil {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
@@ -36,28 +45,40 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// pgxpool connects lazily, so the server starts (and /readyz reports) while Postgres is down.
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	s3c := storage.NewS3(cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey)
+	// The server cannot serve without its schema, so startup waits on Postgres here.
+	if err := migrations.Up(ctx, pool); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	vk := realtime.NewValkey(cfg.ValkeyAddr)
+	defer vk.Close()
+	blob := storage.NewBlob(storage.NewS3(cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey),
+		storage.NewS3(cfg.S3PublicEndpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey), cfg.S3Bucket)
+	if err := blob.EnsureBucket(ctx); err != nil {
+		return fmt.Errorf("storage bucket: %w", err)
+	}
 
+	h, err := newHandler(log, pool, vk, blob, cfg, map[string]httpapi.Check{
+		"postgres": pool.Ping,
+		"valkey":   vk.Ping,
+		"storage":  blob.Ping,
+	})
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
-		Addr: cfg.HTTPAddr,
-		Handler: httpapi.NewRouter(log, map[string]httpapi.Check{
-			"postgres": pool.Ping,
-			"valkey":   func(ctx context.Context) error { return realtime.PingValkey(ctx, cfg.ValkeyAddr) },
-			"storage": func(ctx context.Context) error {
-				_, err := s3c.ListBuckets(ctx, &s3.ListBucketsInput{})
-				return err
-			},
-		}),
+		Addr:              cfg.HTTPAddr,
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: WatchChanges streams and chunk downloads are long-lived.
 	}
+
+	go retention.Run(ctx, pool, log, cfg.RetentionInterval)
 
 	errc := make(chan error, 1)
 	go func() {
@@ -78,4 +99,22 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// newHandler wires the RPC services behind the auth interceptor; the integration tests use it too.
+func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob storage.Blob, cfg config.Config, checks map[string]httpapi.Check) (http.Handler, error) {
+	wa, err := auth.NewWebAuthn(cfg.WebOrigin)
+	if err != nil {
+		return nil, err
+	}
+	tokens := auth.NewTokens(cfg.JWTSecret)
+	interceptor := connect.WithInterceptors(auth.NewInterceptor(tokens, db.New(pool), log))
+	opts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(1<<20))
+	// A 50 GiB file is up to ~205k chunk refs (all but the last chunk are at least 256 KiB).
+	uploadOpts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(48<<20))
+	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(auth.NewService(pool, tokens, wa, vk, log, cfg.LoginRateLimit), opts)
+	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, log), opts)
+	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, log), opts)
+	upPath, upH := syncvaultv1connect.NewUploadServiceHandler(uploads.NewService(pool, blob, log), uploadOpts)
+	return httpapi.NewRouter(log, checks, map[string]http.Handler{authPath: authH, devPath: devH, filePath: fileH, upPath: upH}), nil
 }
