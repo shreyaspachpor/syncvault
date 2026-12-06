@@ -577,8 +577,10 @@ type DeleteRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	FileId         string                 `protobuf:"bytes,1,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`
 	IdempotencyKey string                 `protobuf:"bytes,2,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Only for an item already in the trash: removes it (and its deleted subtree) now instead of after 30 days.
+	Permanent     bool `protobuf:"varint,3,opt,name=permanent,proto3" json:"permanent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeleteRequest) Reset() {
@@ -623,6 +625,13 @@ func (x *DeleteRequest) GetIdempotencyKey() string {
 		return x.IdempotencyKey
 	}
 	return ""
+}
+
+func (x *DeleteRequest) GetPermanent() bool {
+	if x != nil {
+		return x.Permanent
+	}
+	return false
 }
 
 type DeleteResponse struct {
@@ -853,6 +862,546 @@ func (x *GetDownloadPlanResponse) GetChunks() []*ChunkDownload {
 	return nil
 }
 
+type TrashItem struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	File      *FileInfo              `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	DeletedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=deleted_at,json=deletedAt,proto3" json:"deleted_at,omitempty"`
+	PurgeAt   *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=purge_at,json=purgeAt,proto3" json:"purge_at,omitempty"`
+	// Where it lived, e.g. "/Photos/2026"; "/" for the namespace root.
+	OriginalPath  string `protobuf:"bytes,4,opt,name=original_path,json=originalPath,proto3" json:"original_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrashItem) Reset() {
+	*x = TrashItem{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrashItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrashItem) ProtoMessage() {}
+
+func (x *TrashItem) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrashItem.ProtoReflect.Descriptor instead.
+func (*TrashItem) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *TrashItem) GetFile() *FileInfo {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+func (x *TrashItem) GetDeletedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DeletedAt
+	}
+	return nil
+}
+
+func (x *TrashItem) GetPurgeAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PurgeAt
+	}
+	return nil
+}
+
+func (x *TrashItem) GetOriginalPath() string {
+	if x != nil {
+		return x.OriginalPath
+	}
+	return ""
+}
+
+type ListTrashRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty means the caller's root namespace.
+	NamespaceId   string `protobuf:"bytes,1,opt,name=namespace_id,json=namespaceId,proto3" json:"namespace_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrashRequest) Reset() {
+	*x = ListTrashRequest{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrashRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrashRequest) ProtoMessage() {}
+
+func (x *ListTrashRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrashRequest.ProtoReflect.Descriptor instead.
+func (*ListTrashRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ListTrashRequest) GetNamespaceId() string {
+	if x != nil {
+		return x.NamespaceId
+	}
+	return ""
+}
+
+type ListTrashResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*TrashItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrashResponse) Reset() {
+	*x = ListTrashResponse{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrashResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrashResponse) ProtoMessage() {}
+
+func (x *ListTrashResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrashResponse.ProtoReflect.Descriptor instead.
+func (*ListTrashResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListTrashResponse) GetItems() []*TrashItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type RestoreFromTrashRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	FileId         string                 `protobuf:"bytes,1,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,2,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RestoreFromTrashRequest) Reset() {
+	*x = RestoreFromTrashRequest{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreFromTrashRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreFromTrashRequest) ProtoMessage() {}
+
+func (x *RestoreFromTrashRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreFromTrashRequest.ProtoReflect.Descriptor instead.
+func (*RestoreFromTrashRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *RestoreFromTrashRequest) GetFileId() string {
+	if x != nil {
+		return x.FileId
+	}
+	return ""
+}
+
+func (x *RestoreFromTrashRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type RestoreFromTrashResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	File          *FileInfo              `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreFromTrashResponse) Reset() {
+	*x = RestoreFromTrashResponse{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreFromTrashResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreFromTrashResponse) ProtoMessage() {}
+
+func (x *RestoreFromTrashResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreFromTrashResponse.ProtoReflect.Descriptor instead.
+func (*RestoreFromTrashResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *RestoreFromTrashResponse) GetFile() *FileInfo {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+type FileVersion struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	VersionNo   int64                  `protobuf:"varint,1,opt,name=version_no,json=versionNo,proto3" json:"version_no,omitempty"`
+	Size        int64                  `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
+	ContentHash string                 `protobuf:"bytes,3,opt,name=content_hash,json=contentHash,proto3" json:"content_hash,omitempty"`
+	// "upload", "restore" or "conflict".
+	Origin string `protobuf:"bytes,4,opt,name=origin,proto3" json:"origin,omitempty"`
+	// Name of the device that created it (empty if the device was deleted).
+	DeviceName    string                 `protobuf:"bytes,5,opt,name=device_name,json=deviceName,proto3" json:"device_name,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileVersion) Reset() {
+	*x = FileVersion{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileVersion) ProtoMessage() {}
+
+func (x *FileVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileVersion.ProtoReflect.Descriptor instead.
+func (*FileVersion) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *FileVersion) GetVersionNo() int64 {
+	if x != nil {
+		return x.VersionNo
+	}
+	return 0
+}
+
+func (x *FileVersion) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *FileVersion) GetContentHash() string {
+	if x != nil {
+		return x.ContentHash
+	}
+	return ""
+}
+
+func (x *FileVersion) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+func (x *FileVersion) GetDeviceName() string {
+	if x != nil {
+		return x.DeviceName
+	}
+	return ""
+}
+
+func (x *FileVersion) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type ListVersionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FileId        string                 `protobuf:"bytes,1,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVersionsRequest) Reset() {
+	*x = ListVersionsRequest{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVersionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVersionsRequest) ProtoMessage() {}
+
+func (x *ListVersionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVersionsRequest.ProtoReflect.Descriptor instead.
+func (*ListVersionsRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ListVersionsRequest) GetFileId() string {
+	if x != nil {
+		return x.FileId
+	}
+	return ""
+}
+
+type ListVersionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Versions      []*FileVersion         `protobuf:"bytes,1,rep,name=versions,proto3" json:"versions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVersionsResponse) Reset() {
+	*x = ListVersionsResponse{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVersionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVersionsResponse) ProtoMessage() {}
+
+func (x *ListVersionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVersionsResponse.ProtoReflect.Descriptor instead.
+func (*ListVersionsResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListVersionsResponse) GetVersions() []*FileVersion {
+	if x != nil {
+		return x.Versions
+	}
+	return nil
+}
+
+type RestoreVersionRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	FileId         string                 `protobuf:"bytes,1,opt,name=file_id,json=fileId,proto3" json:"file_id,omitempty"`
+	VersionNo      int64                  `protobuf:"varint,2,opt,name=version_no,json=versionNo,proto3" json:"version_no,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RestoreVersionRequest) Reset() {
+	*x = RestoreVersionRequest{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreVersionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreVersionRequest) ProtoMessage() {}
+
+func (x *RestoreVersionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreVersionRequest.ProtoReflect.Descriptor instead.
+func (*RestoreVersionRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *RestoreVersionRequest) GetFileId() string {
+	if x != nil {
+		return x.FileId
+	}
+	return ""
+}
+
+func (x *RestoreVersionRequest) GetVersionNo() int64 {
+	if x != nil {
+		return x.VersionNo
+	}
+	return 0
+}
+
+func (x *RestoreVersionRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type RestoreVersionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	File          *FileInfo              `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	VersionNo     int64                  `protobuf:"varint,2,opt,name=version_no,json=versionNo,proto3" json:"version_no,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreVersionResponse) Reset() {
+	*x = RestoreVersionResponse{}
+	mi := &file_syncvault_v1_files_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreVersionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreVersionResponse) ProtoMessage() {}
+
+func (x *RestoreVersionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_files_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreVersionResponse.ProtoReflect.Descriptor instead.
+func (*RestoreVersionResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_files_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *RestoreVersionResponse) GetFile() *FileInfo {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+func (x *RestoreVersionResponse) GetVersionNo() int64 {
+	if x != nil {
+		return x.VersionNo
+	}
+	return 0
+}
+
 var File_syncvault_v1_files_proto protoreflect.FileDescriptor
 
 const file_syncvault_v1_files_proto_rawDesc = "" +
@@ -896,10 +1445,11 @@ const file_syncvault_v1_files_proto_rawDesc = "" +
 	"\fbase_version\x18\x04 \x01(\x03R\vbaseVersion\x12'\n" +
 	"\x0fidempotency_key\x18\x05 \x01(\tR\x0eidempotencyKey\":\n" +
 	"\fMoveResponse\x12*\n" +
-	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\"Q\n" +
+	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\"o\n" +
 	"\rDeleteRequest\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12'\n" +
-	"\x0fidempotency_key\x18\x02 \x01(\tR\x0eidempotencyKey\"\x10\n" +
+	"\x0fidempotency_key\x18\x02 \x01(\tR\x0eidempotencyKey\x12\x1c\n" +
+	"\tpermanent\x18\x03 \x01(\bR\tpermanent\"\x10\n" +
 	"\x0eDeleteResponse\"P\n" +
 	"\x16GetDownloadPlanRequest\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x1d\n" +
@@ -915,7 +1465,45 @@ const file_syncvault_v1_files_proto_rawDesc = "" +
 	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\x12\x1d\n" +
 	"\n" +
 	"version_no\x18\x02 \x01(\x03R\tversionNo\x123\n" +
-	"\x06chunks\x18\x03 \x03(\v2\x1b.syncvault.v1.ChunkDownloadR\x06chunks2\xd8\x03\n" +
+	"\x06chunks\x18\x03 \x03(\v2\x1b.syncvault.v1.ChunkDownloadR\x06chunks\"\xce\x01\n" +
+	"\tTrashItem\x12*\n" +
+	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\x129\n" +
+	"\n" +
+	"deleted_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tdeletedAt\x125\n" +
+	"\bpurge_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\apurgeAt\x12#\n" +
+	"\roriginal_path\x18\x04 \x01(\tR\foriginalPath\"5\n" +
+	"\x10ListTrashRequest\x12!\n" +
+	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\"B\n" +
+	"\x11ListTrashResponse\x12-\n" +
+	"\x05items\x18\x01 \x03(\v2\x17.syncvault.v1.TrashItemR\x05items\"[\n" +
+	"\x17RestoreFromTrashRequest\x12\x17\n" +
+	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12'\n" +
+	"\x0fidempotency_key\x18\x02 \x01(\tR\x0eidempotencyKey\"F\n" +
+	"\x18RestoreFromTrashResponse\x12*\n" +
+	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\"\xd7\x01\n" +
+	"\vFileVersion\x12\x1d\n" +
+	"\n" +
+	"version_no\x18\x01 \x01(\x03R\tversionNo\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x03R\x04size\x12!\n" +
+	"\fcontent_hash\x18\x03 \x01(\tR\vcontentHash\x12\x16\n" +
+	"\x06origin\x18\x04 \x01(\tR\x06origin\x12\x1f\n" +
+	"\vdevice_name\x18\x05 \x01(\tR\n" +
+	"deviceName\x129\n" +
+	"\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\".\n" +
+	"\x13ListVersionsRequest\x12\x17\n" +
+	"\afile_id\x18\x01 \x01(\tR\x06fileId\"M\n" +
+	"\x14ListVersionsResponse\x125\n" +
+	"\bversions\x18\x01 \x03(\v2\x19.syncvault.v1.FileVersionR\bversions\"x\n" +
+	"\x15RestoreVersionRequest\x12\x17\n" +
+	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\x1d\n" +
+	"\n" +
+	"version_no\x18\x02 \x01(\x03R\tversionNo\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"c\n" +
+	"\x16RestoreVersionResponse\x12*\n" +
+	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\x12\x1d\n" +
+	"\n" +
+	"version_no\x18\x02 \x01(\x03R\tversionNo2\xbd\x06\n" +
 	"\vFileService\x12O\n" +
 	"\n" +
 	"ListFolder\x12\x1f.syncvault.v1.ListFolderRequest\x1a .syncvault.v1.ListFolderResponse\x12=\n" +
@@ -923,7 +1511,11 @@ const file_syncvault_v1_files_proto_rawDesc = "" +
 	"\fCreateFolder\x12!.syncvault.v1.CreateFolderRequest\x1a\".syncvault.v1.CreateFolderResponse\x12=\n" +
 	"\x04Move\x12\x19.syncvault.v1.MoveRequest\x1a\x1a.syncvault.v1.MoveResponse\x12C\n" +
 	"\x06Delete\x12\x1b.syncvault.v1.DeleteRequest\x1a\x1c.syncvault.v1.DeleteResponse\x12^\n" +
-	"\x0fGetDownloadPlan\x12$.syncvault.v1.GetDownloadPlanRequest\x1a%.syncvault.v1.GetDownloadPlanResponseB\xbb\x01\n" +
+	"\x0fGetDownloadPlan\x12$.syncvault.v1.GetDownloadPlanRequest\x1a%.syncvault.v1.GetDownloadPlanResponse\x12L\n" +
+	"\tListTrash\x12\x1e.syncvault.v1.ListTrashRequest\x1a\x1f.syncvault.v1.ListTrashResponse\x12a\n" +
+	"\x10RestoreFromTrash\x12%.syncvault.v1.RestoreFromTrashRequest\x1a&.syncvault.v1.RestoreFromTrashResponse\x12U\n" +
+	"\fListVersions\x12!.syncvault.v1.ListVersionsRequest\x1a\".syncvault.v1.ListVersionsResponse\x12[\n" +
+	"\x0eRestoreVersion\x12#.syncvault.v1.RestoreVersionRequest\x1a$.syncvault.v1.RestoreVersionResponseB\xbb\x01\n" +
 	"\x10com.syncvault.v1B\n" +
 	"FilesProtoP\x01ZJgithub.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1;syncvaultv1\xa2\x02\x03SXX\xaa\x02\fSyncvault.V1\xca\x02\fSyncvault\\V1\xe2\x02\x18Syncvault\\V1\\GPBMetadata\xea\x02\rSyncvault::V1b\x06proto3"
 
@@ -939,27 +1531,37 @@ func file_syncvault_v1_files_proto_rawDescGZIP() []byte {
 	return file_syncvault_v1_files_proto_rawDescData
 }
 
-var file_syncvault_v1_files_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_syncvault_v1_files_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_syncvault_v1_files_proto_goTypes = []any{
-	(*FileInfo)(nil),                // 0: syncvault.v1.FileInfo
-	(*ListFolderRequest)(nil),       // 1: syncvault.v1.ListFolderRequest
-	(*ListFolderResponse)(nil),      // 2: syncvault.v1.ListFolderResponse
-	(*StatRequest)(nil),             // 3: syncvault.v1.StatRequest
-	(*StatResponse)(nil),            // 4: syncvault.v1.StatResponse
-	(*CreateFolderRequest)(nil),     // 5: syncvault.v1.CreateFolderRequest
-	(*CreateFolderResponse)(nil),    // 6: syncvault.v1.CreateFolderResponse
-	(*MoveRequest)(nil),             // 7: syncvault.v1.MoveRequest
-	(*MoveResponse)(nil),            // 8: syncvault.v1.MoveResponse
-	(*DeleteRequest)(nil),           // 9: syncvault.v1.DeleteRequest
-	(*DeleteResponse)(nil),          // 10: syncvault.v1.DeleteResponse
-	(*GetDownloadPlanRequest)(nil),  // 11: syncvault.v1.GetDownloadPlanRequest
-	(*ChunkDownload)(nil),           // 12: syncvault.v1.ChunkDownload
-	(*GetDownloadPlanResponse)(nil), // 13: syncvault.v1.GetDownloadPlanResponse
-	(*timestamppb.Timestamp)(nil),   // 14: google.protobuf.Timestamp
+	(*FileInfo)(nil),                 // 0: syncvault.v1.FileInfo
+	(*ListFolderRequest)(nil),        // 1: syncvault.v1.ListFolderRequest
+	(*ListFolderResponse)(nil),       // 2: syncvault.v1.ListFolderResponse
+	(*StatRequest)(nil),              // 3: syncvault.v1.StatRequest
+	(*StatResponse)(nil),             // 4: syncvault.v1.StatResponse
+	(*CreateFolderRequest)(nil),      // 5: syncvault.v1.CreateFolderRequest
+	(*CreateFolderResponse)(nil),     // 6: syncvault.v1.CreateFolderResponse
+	(*MoveRequest)(nil),              // 7: syncvault.v1.MoveRequest
+	(*MoveResponse)(nil),             // 8: syncvault.v1.MoveResponse
+	(*DeleteRequest)(nil),            // 9: syncvault.v1.DeleteRequest
+	(*DeleteResponse)(nil),           // 10: syncvault.v1.DeleteResponse
+	(*GetDownloadPlanRequest)(nil),   // 11: syncvault.v1.GetDownloadPlanRequest
+	(*ChunkDownload)(nil),            // 12: syncvault.v1.ChunkDownload
+	(*GetDownloadPlanResponse)(nil),  // 13: syncvault.v1.GetDownloadPlanResponse
+	(*TrashItem)(nil),                // 14: syncvault.v1.TrashItem
+	(*ListTrashRequest)(nil),         // 15: syncvault.v1.ListTrashRequest
+	(*ListTrashResponse)(nil),        // 16: syncvault.v1.ListTrashResponse
+	(*RestoreFromTrashRequest)(nil),  // 17: syncvault.v1.RestoreFromTrashRequest
+	(*RestoreFromTrashResponse)(nil), // 18: syncvault.v1.RestoreFromTrashResponse
+	(*FileVersion)(nil),              // 19: syncvault.v1.FileVersion
+	(*ListVersionsRequest)(nil),      // 20: syncvault.v1.ListVersionsRequest
+	(*ListVersionsResponse)(nil),     // 21: syncvault.v1.ListVersionsResponse
+	(*RestoreVersionRequest)(nil),    // 22: syncvault.v1.RestoreVersionRequest
+	(*RestoreVersionResponse)(nil),   // 23: syncvault.v1.RestoreVersionResponse
+	(*timestamppb.Timestamp)(nil),    // 24: google.protobuf.Timestamp
 }
 var file_syncvault_v1_files_proto_depIdxs = []int32{
-	14, // 0: syncvault.v1.FileInfo.created_at:type_name -> google.protobuf.Timestamp
-	14, // 1: syncvault.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	24, // 0: syncvault.v1.FileInfo.created_at:type_name -> google.protobuf.Timestamp
+	24, // 1: syncvault.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
 	0,  // 2: syncvault.v1.ListFolderResponse.entries:type_name -> syncvault.v1.FileInfo
 	0,  // 3: syncvault.v1.ListFolderResponse.path:type_name -> syncvault.v1.FileInfo
 	0,  // 4: syncvault.v1.StatResponse.file:type_name -> syncvault.v1.FileInfo
@@ -967,23 +1569,39 @@ var file_syncvault_v1_files_proto_depIdxs = []int32{
 	0,  // 6: syncvault.v1.MoveResponse.file:type_name -> syncvault.v1.FileInfo
 	0,  // 7: syncvault.v1.GetDownloadPlanResponse.file:type_name -> syncvault.v1.FileInfo
 	12, // 8: syncvault.v1.GetDownloadPlanResponse.chunks:type_name -> syncvault.v1.ChunkDownload
-	1,  // 9: syncvault.v1.FileService.ListFolder:input_type -> syncvault.v1.ListFolderRequest
-	3,  // 10: syncvault.v1.FileService.Stat:input_type -> syncvault.v1.StatRequest
-	5,  // 11: syncvault.v1.FileService.CreateFolder:input_type -> syncvault.v1.CreateFolderRequest
-	7,  // 12: syncvault.v1.FileService.Move:input_type -> syncvault.v1.MoveRequest
-	9,  // 13: syncvault.v1.FileService.Delete:input_type -> syncvault.v1.DeleteRequest
-	11, // 14: syncvault.v1.FileService.GetDownloadPlan:input_type -> syncvault.v1.GetDownloadPlanRequest
-	2,  // 15: syncvault.v1.FileService.ListFolder:output_type -> syncvault.v1.ListFolderResponse
-	4,  // 16: syncvault.v1.FileService.Stat:output_type -> syncvault.v1.StatResponse
-	6,  // 17: syncvault.v1.FileService.CreateFolder:output_type -> syncvault.v1.CreateFolderResponse
-	8,  // 18: syncvault.v1.FileService.Move:output_type -> syncvault.v1.MoveResponse
-	10, // 19: syncvault.v1.FileService.Delete:output_type -> syncvault.v1.DeleteResponse
-	13, // 20: syncvault.v1.FileService.GetDownloadPlan:output_type -> syncvault.v1.GetDownloadPlanResponse
-	15, // [15:21] is the sub-list for method output_type
-	9,  // [9:15] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	0,  // 9: syncvault.v1.TrashItem.file:type_name -> syncvault.v1.FileInfo
+	24, // 10: syncvault.v1.TrashItem.deleted_at:type_name -> google.protobuf.Timestamp
+	24, // 11: syncvault.v1.TrashItem.purge_at:type_name -> google.protobuf.Timestamp
+	14, // 12: syncvault.v1.ListTrashResponse.items:type_name -> syncvault.v1.TrashItem
+	0,  // 13: syncvault.v1.RestoreFromTrashResponse.file:type_name -> syncvault.v1.FileInfo
+	24, // 14: syncvault.v1.FileVersion.created_at:type_name -> google.protobuf.Timestamp
+	19, // 15: syncvault.v1.ListVersionsResponse.versions:type_name -> syncvault.v1.FileVersion
+	0,  // 16: syncvault.v1.RestoreVersionResponse.file:type_name -> syncvault.v1.FileInfo
+	1,  // 17: syncvault.v1.FileService.ListFolder:input_type -> syncvault.v1.ListFolderRequest
+	3,  // 18: syncvault.v1.FileService.Stat:input_type -> syncvault.v1.StatRequest
+	5,  // 19: syncvault.v1.FileService.CreateFolder:input_type -> syncvault.v1.CreateFolderRequest
+	7,  // 20: syncvault.v1.FileService.Move:input_type -> syncvault.v1.MoveRequest
+	9,  // 21: syncvault.v1.FileService.Delete:input_type -> syncvault.v1.DeleteRequest
+	11, // 22: syncvault.v1.FileService.GetDownloadPlan:input_type -> syncvault.v1.GetDownloadPlanRequest
+	15, // 23: syncvault.v1.FileService.ListTrash:input_type -> syncvault.v1.ListTrashRequest
+	17, // 24: syncvault.v1.FileService.RestoreFromTrash:input_type -> syncvault.v1.RestoreFromTrashRequest
+	20, // 25: syncvault.v1.FileService.ListVersions:input_type -> syncvault.v1.ListVersionsRequest
+	22, // 26: syncvault.v1.FileService.RestoreVersion:input_type -> syncvault.v1.RestoreVersionRequest
+	2,  // 27: syncvault.v1.FileService.ListFolder:output_type -> syncvault.v1.ListFolderResponse
+	4,  // 28: syncvault.v1.FileService.Stat:output_type -> syncvault.v1.StatResponse
+	6,  // 29: syncvault.v1.FileService.CreateFolder:output_type -> syncvault.v1.CreateFolderResponse
+	8,  // 30: syncvault.v1.FileService.Move:output_type -> syncvault.v1.MoveResponse
+	10, // 31: syncvault.v1.FileService.Delete:output_type -> syncvault.v1.DeleteResponse
+	13, // 32: syncvault.v1.FileService.GetDownloadPlan:output_type -> syncvault.v1.GetDownloadPlanResponse
+	16, // 33: syncvault.v1.FileService.ListTrash:output_type -> syncvault.v1.ListTrashResponse
+	18, // 34: syncvault.v1.FileService.RestoreFromTrash:output_type -> syncvault.v1.RestoreFromTrashResponse
+	21, // 35: syncvault.v1.FileService.ListVersions:output_type -> syncvault.v1.ListVersionsResponse
+	23, // 36: syncvault.v1.FileService.RestoreVersion:output_type -> syncvault.v1.RestoreVersionResponse
+	27, // [27:37] is the sub-list for method output_type
+	17, // [17:27] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_syncvault_v1_files_proto_init() }
@@ -997,7 +1615,7 @@ func file_syncvault_v1_files_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_syncvault_v1_files_proto_rawDesc), len(file_syncvault_v1_files_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   14,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

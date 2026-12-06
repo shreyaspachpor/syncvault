@@ -26,6 +26,7 @@ import { downloadFile } from '../upload/download'
 import ResumeUploads from '../upload/ResumeUploads'
 import UploadPanel from '../upload/UploadPanel'
 import { startUploads } from '../upload/uploads'
+import VersionHistory from './VersionHistory'
 
 type SortKey = 'name' | 'size' | 'modified'
 type Dialog =
@@ -33,6 +34,7 @@ type Dialog =
   | { kind: 'rename'; item: FileInfo }
   | { kind: 'move'; items: FileInfo[] }
   | { kind: 'delete'; items: FileInfo[] }
+  | { kind: 'history'; item: FileInfo }
 
 function nameError(e: unknown) {
   switch (reasonOf(e)) {
@@ -81,11 +83,12 @@ export default function Files() {
   const [notice, setNotice] = useState('')
   const rows = useRef<(HTMLLIElement | null)[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
+  const versionInput = useRef<HTMLInputElement>(null)
 
   const entries = sorted(q.data?.entries ?? [], sortKey, asc)
   const chosen = entries.filter((e) => selected.has(e.id))
 
-  const download = useMutation({ mutationFn: downloadFile })
+  const download = useMutation({ mutationFn: (id: string) => downloadFile(id) })
 
   function open(item: FileInfo) {
     if (item.isDir) navigate(`/f/${item.id}`)
@@ -236,6 +239,23 @@ export default function Files() {
           tabIndex={-1}
           onChange={(e) => {
             upload([...(e.target.files ?? [])])
+            e.target.value = ''
+          }}
+        />
+        <input
+          ref={versionInput}
+          type="file"
+          aria-label="New version file"
+          className="sr-only"
+          tabIndex={-1}
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            const target = chosen[0]
+            if (f && chosen.length === 1)
+              startUploads([f], folderId, {
+                fileId: target.id,
+                baseVersion: target.currentVersion,
+              })
             e.target.value = ''
           }}
         />
@@ -407,6 +427,22 @@ export default function Files() {
               {download.isPending ? 'Downloading…' : 'Download'}
             </button>
           )}
+          {chosen.length === 1 && !chosen[0].isDir && (
+            <>
+              <button
+                className={secondary}
+                onClick={() => setDialog({ kind: 'history', item: chosen[0] })}
+              >
+                Version history
+              </button>
+              <button
+                className={secondary}
+                onClick={() => versionInput.current?.click()}
+              >
+                Upload new version
+              </button>
+            </>
+          )}
           <button
             className={danger}
             onClick={() => setDialog({ kind: 'delete', items: chosen })}
@@ -441,6 +477,9 @@ export default function Files() {
           onClose={() => setDialog(null)}
           onDone={() => setSelected(new Set())}
         />
+      )}
+      {dialog?.kind === 'history' && (
+        <VersionHistory file={dialog.item} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === 'delete' && (
         <DeleteDialog

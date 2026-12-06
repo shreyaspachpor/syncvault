@@ -98,6 +98,10 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 
 	var out *v1.CommitUploadResponse
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
+		// Serialises with Delete and Move, so a new file never lands in a folder being deleted.
+		if err := q.LockNamespaceTree(ctx, sess.NamespaceID); err != nil {
+			return err
+		}
 		locked, err := s.session(ctx, q, id.UserID, sid, true)
 		if err != nil {
 			return err

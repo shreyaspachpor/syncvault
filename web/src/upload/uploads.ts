@@ -199,13 +199,22 @@ function addJob(file: File): Job {
   return job
 }
 
-function uploadOne(job: Job, file: File, parentId: string) {
+/** Uploading a new version of an existing file instead of creating one. */
+export type VersionTarget = { fileId: string; baseVersion: bigint }
+
+function uploadOne(
+  job: Job,
+  file: File,
+  parentId: string,
+  target?: VersionTarget,
+) {
   return runJob(job, async (signal, setSession) => {
     const chunks = await hashInWorker(file, signal)
     const start = await uploads.startUpload(
       {
         parentId,
         name: file.name,
+        ...target,
         size: BigInt(file.size),
         chunks: chunks.map((c) => ({
           hash: c.hash,
@@ -239,10 +248,17 @@ function uploadOne(job: Job, file: File, parentId: string) {
   })
 }
 
-/** Uploads files one after another into parentId ('' = root of the caller's namespace). */
-export async function startUploads(files: File[], parentId: string) {
+/** Uploads files one after another into parentId ('' = root of the caller's namespace), or as a new version of target. */
+export async function startUploads(
+  files: File[],
+  parentId: string,
+  target?: VersionTarget,
+) {
   const added = files.map((f) => ({ job: addJob(f), file: f }))
-  for (const { job, file } of added) await uploadOne(job, file, parentId)
+  for (const { job, file } of added) {
+    await uploadOne(job, file, parentId, target)
+    queryClient.invalidateQueries({ queryKey: ['versions'] })
+  }
 }
 
 /**

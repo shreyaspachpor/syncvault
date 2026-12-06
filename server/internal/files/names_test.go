@@ -57,4 +57,7 @@ func TestConflictName(t *testing.T) {
 	if _, err := CleanName(long); err != nil {
 		t.Errorf("long conflict name is invalid: %v", err)
 	}
+	if got, want := RestoredName("notes.md", at, 2), "notes (restored 2026-12-06 2000 2).md"; got != want {
+		t.Errorf("RestoredName = %q, want %q", got, want)
+	}
 }
