@@ -7,6 +7,8 @@ import {
   Outlet,
   Route,
   Routes,
+  useLocation,
+  useParams,
 } from 'react-router'
 import {
   auth,
@@ -18,6 +20,7 @@ import {
   useSession,
 } from './api'
 import Devices from './pages/Devices'
+import Files from './pages/Files'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import { btn, ErrorText, primary, secondary } from './ui'
@@ -114,12 +117,19 @@ const navLink = ({ isActive }: { isActive: boolean }) =>
 
 function Shell() {
   const [signingOut, setSigningOut] = useState(false)
+  const inFolder = useLocation().pathname.startsWith('/f/')
   return (
     <div className="min-h-screen">
       <header className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
         <span className="mr-auto text-lg font-bold">SyncVault</span>
         <nav aria-label="Main" className="flex gap-1">
-          <NavLink to="/" end className={navLink}>
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) =>
+              navLink({ isActive: isActive || inFolder })
+            }
+          >
             Files
           </NavLink>
           <NavLink to="/devices" className={navLink}>
@@ -137,7 +147,7 @@ function Shell() {
           Sign out
         </button>
       </header>
-      <main className="mx-auto max-w-3xl p-4">
+      <main className="mx-auto max-w-5xl p-4">
         <AddPasskeyPrompt />
         <Outlet />
       </main>
@@ -145,15 +155,10 @@ function Shell() {
   )
 }
 
-function Files() {
-  return (
-    <>
-      <h1 className="mb-2 text-2xl font-bold">Files</h1>
-      <p className="text-gray-600 dark:text-gray-400">
-        Your files arrive in CP2.
-      </p>
-    </>
-  )
+// Keyed by folder so selection and focus reset when navigating.
+function FolderRoute() {
+  const { folderId = '' } = useParams()
+  return <Files key={folderId} />
 }
 
 export default function App() {
@@ -166,7 +171,8 @@ export default function App() {
         </Route>
         <Route element={<RequireAuth />}>
           <Route element={<Shell />}>
-            <Route index element={<Files />} />
+            <Route index element={<FolderRoute />} />
+            <Route path="/f/:folderId" element={<FolderRoute />} />
             <Route path="/devices" element={<Devices />} />
           </Route>
         </Route>
