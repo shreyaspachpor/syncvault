@@ -17,8 +17,11 @@ type Config struct {
 	S3Region    string
 	S3AccessKey string
 	S3SecretKey string
-	JWTSecret   []byte
-	WebOrigin   string
+	S3Bucket    string
+	// S3PublicEndpoint is the origin presigned URLs are signed for: the address clients reach the store at.
+	S3PublicEndpoint string
+	JWTSecret        []byte
+	WebOrigin        string
 	// LoginRateLimit is password-login attempts allowed per minute, per IP and per email.
 	LoginRateLimit int
 }
@@ -47,6 +50,7 @@ func Load() (Config, error) {
 		S3Region:    opt("S3_REGION", "us-east-1"),
 		S3AccessKey: req("S3_ACCESS_KEY"),
 		S3SecretKey: req("S3_SECRET_KEY"),
+		S3Bucket:    opt("S3_BUCKET", "syncvault-chunks"),
 		JWTSecret:   []byte(req("JWT_SECRET")),
 		WebOrigin:   req("WEB_ORIGIN"),
 	}
@@ -58,6 +62,7 @@ func Load() (Config, error) {
 		return Config{}, errors.New("LOGIN_RATE_LIMIT_PER_MINUTE must be an integer >= 1")
 	}
 	c.LoginRateLimit = n
+	c.S3PublicEndpoint = opt("S3_PUBLIC_ENDPOINT", c.S3Endpoint)
 	if len(c.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 bytes")
 	}
