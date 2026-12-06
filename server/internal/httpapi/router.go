@@ -1,4 +1,4 @@
-// Package httpapi wires the HTTP router: plain routes now, Connect handlers from CP1.
+// Package httpapi wires the HTTP router: plain routes and the Connect RPC handlers.
 package httpapi
 
 import (
@@ -16,10 +16,10 @@ import (
 // Check reports whether one dependency is reachable.
 type Check func(context.Context) error
 
-// NewRouter returns the server's root handler.
-func NewRouter(log *slog.Logger, checks map[string]Check) http.Handler {
+// NewRouter returns the server's root handler. rpcs maps a Connect service path prefix to its handler.
+func NewRouter(log *slog.Logger, checks map[string]Check, rpcs map[string]http.Handler) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.Recoverer, requestLogger(log))
+	r.Use(middleware.RequestID, withLogFields, middleware.Recoverer, requestLogger(log))
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -34,8 +34,7 @@ func NewRouter(log *slog.Logger, checks map[string]Check) http.Handler {
 				status := "ok"
 				if err := check(ctx); err != nil {
 					status = "fail"
-					log.WarnContext(ctx, "readiness check failed", "check", name, "err", err,
-						"request_id", middleware.GetReqID(req.Context()))
+					log.WarnContext(ctx, "readiness check failed", "check", name, "err", err)
 				}
 				mu.Lock()
 				res[name] = status
@@ -51,6 +50,9 @@ func NewRouter(log *slog.Logger, checks map[string]Check) http.Handler {
 		}
 		writeJSON(w, code, res)
 	})
+	for path, h := range rpcs {
+		r.Handle(path+"*", h)
+	}
 	return r
 }
 
@@ -66,8 +68,7 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 				route = "unmatched"
 			}
 			log.InfoContext(r.Context(), "http request", "method", r.Method, "route", route,
-				"status", ww.Status(), "duration_ms", time.Since(start).Milliseconds(),
-				"request_id", middleware.GetReqID(r.Context()))
+				"status", ww.Status(), "duration_ms", time.Since(start).Milliseconds())
 		})
 	}
 }
