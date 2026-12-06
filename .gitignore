@@ -1,0 +1,26 @@
+# Secrets: only .env.example is committed
+.env
+.env.*
+!.env.example
+
+# Build output
+bin/
+server/tmp/
+web/dist/
+*.exe
+*.test
+
+# Dependencies
+node_modules/
+
+# Coverage and profiles
+*.out
+coverage.*
+*.prof
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
