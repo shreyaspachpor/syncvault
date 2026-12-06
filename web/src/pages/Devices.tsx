@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { clearSession, devices, errorText, queryClient } from '../api'
 import type { Device } from '../gen/syncvault/v1/device_pb'
 import { danger, ErrorText, input, link, primary, secondary } from '../ui'
+import { ago } from '../format'
 
 const platforms: Record<string, string> = {
   web: 'Web browser',
@@ -12,21 +13,6 @@ const platforms: Record<string, string> = {
   linux: 'Linux',
   android: 'Android',
   ios: 'iOS',
-}
-
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
-const units = [
-  ['year', 31_536_000],
-  ['month', 2_592_000],
-  ['day', 86_400],
-  ['hour', 3_600],
-  ['minute', 60],
-] as const
-function ago(d: Date) {
-  const s = (d.getTime() - Date.now()) / 1000
-  for (const [unit, sec] of units)
-    if (Math.abs(s) >= sec) return rtf.format(Math.round(s / sec), unit)
-  return 'just now'
 }
 
 export default function Devices() {
