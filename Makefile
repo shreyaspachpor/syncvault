@@ -10,11 +10,13 @@ GO_PKGS  := $(foreach m,$(MODULES),./$(m)/...)
 # Called through node, not the .bin shim, so it also works from PowerShell.
 BUF      := node web/node_modules/@bufbuild/buf/bin/buf
 COMPOSE  := docker compose -f deploy/docker-compose.yml
+# Repo path as Docker sees it (pwd -W gives C:/... under MSYS make; the MSYS2_ARG_CONV_EXCL stops /src being rewritten).
+HOST_PWD := $(shell pwd -W 2>/dev/null || pwd)
 # Client targets for `make build`: os/arch pairs.
 PLATFORMS := windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
 .DEFAULT_GOAL := help
-.PHONY: help dev dev-down server web proto proto-lint test lint build sim bench tidy
+.PHONY: help dev dev-down server web proto proto-lint sqlc test lint build sim bench tidy
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -37,6 +39,9 @@ proto: ## Generate Go and TS code from pkg/proto with buf
 
 proto-lint: ## Lint the .proto files
 	$(BUF) lint
+
+sqlc: ## Generate server/internal/db from server/queries with sqlc (Docker)
+	MSYS2_ARG_CONV_EXCL="*" docker run --rm -v "$(HOST_PWD)/server:/src" -w /src sqlc/sqlc:1.31.1 generate
 
 test: ## Run all Go tests with the race detector
 	go test -race $(GO_PKGS)
@@ -64,3 +69,12 @@ bench: ## Run chunking and delta-sync benchmarks
 
 tidy: ## go mod tidy in every module
 	@set -e; for m in $(MODULES); do (cd $$m && go mod tidy); done
+
+.PHONY: e2e
+# Needs `make dev` and a free :8080 (stop `make server`). Builds and starts the API with a high
+# login rate limit, runs Playwright (desktop + phone projects), then stops the API.
+e2e: ## Run Playwright end-to-end tests against a freshly built API server
+	go build -o bin/ ./server/cmd/server
+	@set -e; LOGIN_RATE_LIMIT_PER_MINUTE=1000 ./bin/server & pid=$$!; trap 'kill $$pid' EXIT; \
+	for i in $$(seq 30); do curl -sf http://localhost:8080/healthz >/dev/null && break; sleep 1; done; \
+	npm --prefix web run e2e
