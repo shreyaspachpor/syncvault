@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   BrowserRouter,
   Navigate,
@@ -19,6 +19,7 @@ import {
   signOut,
   useSession,
 } from './api'
+import { startLive, useLiveStatus } from './live'
 import Devices from './pages/Devices'
 import Files from './pages/Files'
 import Login from './pages/Login'
@@ -116,13 +117,36 @@ function AddPasskeyPrompt() {
 const navLink = ({ isActive }: { isActive: boolean }) =>
   `${btn} px-3 ${isActive ? 'bg-gray-200 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-900'}`
 
+function LiveIndicator() {
+  const status = useLiveStatus()
+  const live = status === 'live'
+  return (
+    <span
+      aria-live="polite"
+      className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400"
+    >
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 rounded-full ${live ? 'bg-green-500' : 'bg-amber-500'}`}
+      />
+      {live
+        ? 'Live'
+        : status === 'connecting'
+          ? 'Connecting…'
+          : 'Reconnecting…'}
+    </span>
+  )
+}
+
 function Shell() {
   const [signingOut, setSigningOut] = useState(false)
+  useEffect(() => startLive(), [])
   const inFolder = useLocation().pathname.startsWith('/f/')
   return (
     <div className="min-h-screen">
       <header className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
         <span className="mr-auto text-lg font-bold">SyncVault</span>
+        <LiveIndicator />
         <nav aria-label="Main" className="flex gap-1">
           <NavLink
             to="/"
