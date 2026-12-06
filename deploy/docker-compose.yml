@@ -1,0 +1,84 @@
+# Dev stack: backing services only. The API (`make server`) and web (`make web`) run on the host.
+# Credentials here are dev-only and match .env.example; never reuse them in production.
+name: syncvault
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: syncvault
+      POSTGRES_PASSWORD: syncvault
+      POSTGRES_DB: syncvault
+    ports: ["${POSTGRES_PORT:-5432}:5432"] # override when a host Postgres already owns 5432
+    volumes:
+      - postgres:/var/lib/postgresql # PG18 images keep data under a versioned subdir of this path
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "syncvault", "-d", "syncvault"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    command: server -dir=/data -ip.bind=0.0.0.0 -s3 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "9333:9333" # master UI
+      - "8333:8333" # S3 API
+    volumes:
+      - seaweedfs:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:9-alpine
+    ports: ["6379:6379"]
+    volumes:
+      - valkey:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # lets Linux reach the host-run API like Docker Desktop does
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:13.2.7
+    environment:
+      GF_SECURITY_ADMIN_USER: admin # dev-only login
+      GF_SECURITY_ADMIN_PASSWORD: admin # dev-only login
+    ports: ["3000:3000"]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres:
+  seaweedfs:
+  valkey:
+  prometheus:
+  grafana:
