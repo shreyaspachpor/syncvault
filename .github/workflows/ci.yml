@@ -51,6 +51,7 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run build
+      - run: npm run test:crypto # Go <-> libsodium interop vectors
       - run: npm audit --audit-level=high
 
   proto:
