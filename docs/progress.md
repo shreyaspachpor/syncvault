@@ -90,3 +90,25 @@ One entry per finished checkpoint.
 - Two simultaneous first requests with the same idempotency key both execute (documented shortcut).
 
 **Benchmarks:** chunker FastCDC + BLAKE3 ≈ 970 MiB/s per core (Go, 64 MiB input); WASM module 22 KB.
+
+## CP4: Versions and trash (2026-12-07)
+
+**Built**
+
+- `ListVersions`, `RestoreVersion` (a new version with origin `restore` reusing the old chunk list: no bytes copied, no storage I/O), `ListTrash` (top-level items, days left, original path), `RestoreFromTrash` (restores the subtree deleted with the item; to the root if its parent is gone; `name (restored YYYY-MM-DD HHmm).ext` on a clash), `Delete{permanent}` for trashed items.
+- Retention job (startup + every `RETENTION_INTERVAL`, default 1 h, advisory-locked): purges trash older than 30 days; after 30 days keeps the newest 50 versions per file, never the current one. Chunk `ref_count`s stay exact; objects are removed by chunk GC in CP9.
+- Web: version-history drawer (download or restore any version), "Upload new version", Trash page with restore and delete forever.
+- Tests: 4 integration tests (restore without new chunks, trash flows, permissions, retention with a fake clock; each checks ref_counts against `version_chunks`) and Playwright 24/24 on desktop and phone.
+
+**Decisions for your review** (ADR 0006, made autonomously)
+
+- Tree writes in a namespace (create folder, delete, restore, permanent delete, commit) now share the per-namespace lock that `Move` used, and re-check the parent under it. This closes a CP2 race where a file created inside a folder being deleted became live-but-hidden, which purging would have destroyed. Cost: tree writes within one namespace serialise.
+- Contract addition: `DeleteRequest.permanent` (the spec's Trash page needs "delete forever").
+- "Upload new version" added to the file actions (needed to create versions from the web).
+
+**Known gaps**
+
+- `change_log` rows for these actions arrive in CP5 (call sites marked).
+- Deleted folders that already contain a live file (from the old CP2 race) stay in trash until CP7's "recreate the folder around it".
+
+**Benchmarks:** n/a
