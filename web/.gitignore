@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Built by `make wasm` from pkg/wasm
+public/chunker.wasm
