@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Chunk struct {
+	NamespaceID      pgtype.UUID
+	Hash             string
+	Size             int64
+	StoredSize       int64
+	Encoding         string
+	StorageKey       string
+	RefCount         int64
+	LastReferencedAt pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+}
+
 type Device struct {
 	ID            pgtype.UUID
 	UserID        pgtype.UUID
@@ -17,6 +29,52 @@ type Device struct {
 	LastSeenAt    pgtype.Timestamptz
 	RevokedAt     pgtype.Timestamptz
 	CreatedAt     pgtype.Timestamptz
+}
+
+type File struct {
+	ID             pgtype.UUID
+	NamespaceID    pgtype.UUID
+	ParentID       pgtype.UUID
+	Name           string
+	IsDir          bool
+	CurrentVersion int64
+	Size           int64
+	DeletedAt      pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+}
+
+type FileInfo struct {
+	ID             pgtype.UUID
+	NamespaceID    pgtype.UUID
+	ParentID       pgtype.UUID
+	Name           string
+	IsDir          bool
+	Size           int64
+	CurrentVersion int64
+	DeletedAt      pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	ContentHash    string
+	ModifiedAt     pgtype.Timestamptz
+}
+
+type FileVersion struct {
+	ID              pgtype.UUID
+	FileID          pgtype.UUID
+	VersionNo       int64
+	Size            int64
+	ContentHash     string
+	CreatedByUser   pgtype.UUID
+	CreatedByDevice pgtype.UUID
+	Origin          string
+	CreatedAt       pgtype.Timestamptz
+}
+
+type IdempotencyKey struct {
+	UserID    pgtype.UUID
+	Key       string
+	Procedure string
+	Response  []byte
+	CreatedAt pgtype.Timestamptz
 }
 
 type Namespace struct {
@@ -63,6 +121,23 @@ type RefreshToken struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type UploadSession struct {
+	ID          pgtype.UUID
+	NamespaceID pgtype.UUID
+	UserID      pgtype.UUID
+	DeviceID    pgtype.UUID
+	FileID      pgtype.UUID
+	ParentID    pgtype.UUID
+	Name        string
+	BaseVersion int64
+	Size        int64
+	ChunkList   []byte
+	Status      string
+	Result      []byte
+	ExpiresAt   pgtype.Timestamptz
+	CreatedAt   pgtype.Timestamptz
+}
+
 type User struct {
 	ID              pgtype.UUID
 	Email           string
@@ -72,6 +147,14 @@ type User struct {
 	QuotaBytes      int64
 	UsedBytes       int64
 	CreatedAt       pgtype.Timestamptz
+}
+
+type VersionChunk struct {
+	VersionID pgtype.UUID
+	Idx       int32
+	ChunkHash string
+	Offset    int64
+	Length    int64
 }
 
 type WebauthnChallenge struct {
