@@ -62,3 +62,31 @@ One entry per finished checkpoint.
 - On Windows, testcontainers needs `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=//var/run/docker.sock` (see `.env.example`).
 
 **Benchmarks:** n/a
+
+## CP2: Basic cloud drive (2026-12-07)
+
+**Built**
+
+- `FileService` (ListFolder with breadcrumbs, Stat, CreateFolder, Move, Delete, GetDownloadPlan) and `UploadService` (StartUpload, GetUploadSession, CommitUpload, AbortUpload) over migration `00002_files.sql`.
+- Chunk bytes go straight between the browser and SeaweedFS through 15-minute presigned URLs, signed for the web origin and proxied same-origin (no CORS). Each PUT carries a signed `x-amz-checksum-sha256`; SeaweedFS rejects corrupted bodies.
+- Commit runs in one transaction (file row lock, base-version check, version + chunk list, ref counts, `used_bytes`), is idempotent per session, and saves conflicted copies for a stale base version or a taken name.
+- Names: NFC, ≤255 bytes, no `/`/NUL/`.`/`..`, unique case-insensitively per folder (`NAME_INVALID`, `NAME_TAKEN`). Every RPC checks namespace membership; viewers can't write.
+- Web file browser: breadcrumbs, list/grid, sort, multi-select with keyboard support, new folder, rename, move dialog, delete, drag-and-drop upload with progress and cancel, download with per-chunk BLAKE3 verification.
+- Tests: name/conflict-name unit tests; 5 integration tests on Postgres + Valkey + SeaweedFS (folder ops, idempotency, upload/download/dedup/conflicts/empty files, corrupt PUT + resume, cross-user and viewer permissions); Playwright 20/20 on desktop and phone.
+
+**Decisions for your review** (ADR 0005, made autonomously overnight)
+
+- CP2 uses the real chunked upload protocol and the CP3 WASM chunker (branch `cp3-chunking` merged in early) rather than throwaway one-chunk code. CP3 adds zstd, resume-after-reload, and the benchmark.
+- New table `idempotency_keys` (24 h) and extra columns `chunks.stored_size`/`encoding`, `upload_sessions.size`/`result`; spec updated.
+- New dependency `golang.org/x/text` for NFC normalisation.
+- Contract additions before implementation: empty `namespace_id` means the caller's root namespace; `ChunkRef.checksum_sha256`.
+- Editing a file deleted elsewhere returns FailedPrecondition until CP7 implements "the edit wins".
+
+**Known gaps**
+
+- Quota is tracked (`used_bytes`) but enforced only in CP8; `change_log` rows arrive in CP5.
+- Downloads assemble the whole file in memory (fine for now; streaming to disk later).
+- Folder drag-and-drop upload shows a message instead of uploading.
+- Two simultaneous first requests with the same idempotency key both execute (documented shortcut).
+
+**Benchmarks:** chunker FastCDC + BLAKE3 ≈ 970 MiB/s per core (Go, 64 MiB input); WASM module 22 KB.
