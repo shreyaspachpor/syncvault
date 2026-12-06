@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
@@ -21,9 +20,11 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/config"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/devices"
+	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/httpapi"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
+	"github.com/shreyaspachpor/syncvault/server/internal/uploads"
 	"github.com/shreyaspachpor/syncvault/server/migrations"
 )
 
@@ -54,15 +55,16 @@ func run(log *slog.Logger) error {
 	}
 	vk := realtime.NewValkey(cfg.ValkeyAddr)
 	defer vk.Close()
-	s3c := storage.NewS3(cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey)
+	blob := storage.NewBlob(storage.NewS3(cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey),
+		storage.NewS3(cfg.S3PublicEndpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey), cfg.S3Bucket)
+	if err := blob.EnsureBucket(ctx); err != nil {
+		return fmt.Errorf("storage bucket: %w", err)
+	}
 
-	h, err := newHandler(log, pool, vk, cfg, map[string]httpapi.Check{
+	h, err := newHandler(log, pool, vk, blob, cfg, map[string]httpapi.Check{
 		"postgres": pool.Ping,
 		"valkey":   vk.Ping,
-		"storage": func(ctx context.Context) error {
-			_, err := s3c.ListBuckets(ctx, &s3.ListBucketsInput{})
-			return err
-		},
+		"storage":  blob.Ping,
 	})
 	if err != nil {
 		return err
@@ -97,17 +99,19 @@ func run(log *slog.Logger) error {
 }
 
 // newHandler wires the RPC services behind the auth interceptor; the integration tests use it too.
-func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, cfg config.Config, checks map[string]httpapi.Check) (http.Handler, error) {
+func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob storage.Blob, cfg config.Config, checks map[string]httpapi.Check) (http.Handler, error) {
 	wa, err := auth.NewWebAuthn(cfg.WebOrigin)
 	if err != nil {
 		return nil, err
 	}
 	tokens := auth.NewTokens(cfg.JWTSecret)
-	opts := connect.WithHandlerOptions(
-		connect.WithInterceptors(auth.NewInterceptor(tokens, db.New(pool), log)),
-		connect.WithReadMaxBytes(1<<20),
-	)
+	interceptor := connect.WithInterceptors(auth.NewInterceptor(tokens, db.New(pool), log))
+	opts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(1<<20))
+	// A 50 GiB file is up to ~205k chunk refs (all but the last chunk are at least 256 KiB).
+	uploadOpts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(48<<20))
 	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(auth.NewService(pool, tokens, wa, vk, log, cfg.LoginRateLimit), opts)
 	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, log), opts)
-	return httpapi.NewRouter(log, checks, map[string]http.Handler{authPath: authH, devPath: devH}), nil
+	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, log), opts)
+	upPath, upH := syncvaultv1connect.NewUploadServiceHandler(uploads.NewService(pool, blob, log), uploadOpts)
+	return httpapi.NewRouter(log, checks, map[string]http.Handler{authPath: authH, devPath: devH, filePath: fileH, upPath: upH}), nil
 }

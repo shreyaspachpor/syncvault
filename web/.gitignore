@@ -27,3 +27,6 @@ dist-ssr
 test-results
 playwright-report
 blob-report
+
+# Built by `make wasm` from pkg/wasm
+public/chunker.wasm

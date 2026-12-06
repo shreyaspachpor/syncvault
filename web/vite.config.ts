@@ -10,6 +10,16 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // Same-origin API calls so the HttpOnly refresh cookie works in dev.
-    proxy: { '/syncvault.v1.': api, '/healthz': api, '/readyz': api },
+    proxy: {
+      '/syncvault.v1.': api,
+      '/healthz': api,
+      '/readyz': api,
+      // Chunk PUT/GET via presigned URLs, signed for Host localhost:5173. The string shorthand would
+      // set changeOrigin and rewrite Host, breaking the signature (SignatureDoesNotMatch).
+      '/syncvault-chunks': {
+        target: 'http://localhost:8333',
+        changeOrigin: false,
+      },
+    },
   },
 })

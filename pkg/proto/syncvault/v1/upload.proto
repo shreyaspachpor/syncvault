@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "google/protobuf/timestamp.proto";
+import "syncvault/v1/files.proto";
+
+// UploadService implements "Upload and commit" from the spec: the client sends the ordered chunk list,
+// uploads only the chunks the server lacks straight to object storage, then commits.
+service UploadService {
+  rpc StartUpload(StartUploadRequest) returns (StartUploadResponse);
+  // Returns what is still missing (with fresh URLs) so an interrupted upload can resume.
+  rpc GetUploadSession(GetUploadSessionRequest) returns (GetUploadSessionResponse);
+  // Idempotent: committing the same session twice returns the first result.
+  rpc CommitUpload(CommitUploadRequest) returns (CommitUploadResponse);
+  rpc AbortUpload(AbortUploadRequest) returns (AbortUploadResponse);
+}
+
+message ChunkRef {
+  // BLAKE3 hex of the plaintext chunk.
+  string hash = 1;
+  // Plaintext size.
+  int64 size = 2;
+  // "raw" or "zstd": how the client will store it (zstd only when it saves at least 5%).
+  string encoding = 3;
+  // Size of the stored object (== size for raw).
+  int64 stored_size = 4;
+  // Base64 SHA-256 of the stored bytes, sent as x-amz-checksum-sha256 so the store rejects corrupted transfers.
+  string checksum_sha256 = 5;
+}
+
+message ChunkUpload {
+  string hash = 1;
+  // Presigned PUT URL, valid 15 minutes, scoped to one object key.
+  string url = 2;
+  // Headers the PUT must carry exactly (they are part of the signature).
+  map<string, string> headers = 3;
+}
+
+message StartUploadRequest {
+  // Empty means the caller's root namespace.
+  string namespace_id = 1;
+  // For a new file: where to create it. Ignored when file_id is set.
+  string parent_id = 2;
+  string name = 3;
+  // Set to upload a new version of an existing file.
+  string file_id = 4;
+  // The version the edit was based on (0 for a new file).
+  int64 base_version = 5;
+  int64 size = 6;
+  repeated ChunkRef chunks = 7;
+  string idempotency_key = 8;
+}
+
+message StartUploadResponse {
+  string session_id = 1;
+  repeated ChunkUpload missing = 2;
+  google.protobuf.Timestamp expires_at = 3;
+}
+
+message GetUploadSessionRequest {
+  string session_id = 1;
+}
+
+message GetUploadSessionResponse {
+  string session_id = 1;
+  // "open", "committed" or "aborted".
+  string status = 2;
+  repeated ChunkUpload missing = 3;
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message CommitUploadRequest {
+  string session_id = 1;
+}
+
+message CommitUploadResponse {
+  FileInfo file = 1;
+  int64 version_no = 2;
+  // True when the commit was saved as a conflicted copy instead (base_version was stale or the name was taken).
+  bool conflicted_copy = 3;
+}
+
+message AbortUploadRequest {
+  string session_id = 1;
+}
+
+message AbortUploadResponse {}
