@@ -47,6 +47,17 @@ const (
 	// FileServiceGetDownloadPlanProcedure is the fully-qualified name of the FileService's
 	// GetDownloadPlan RPC.
 	FileServiceGetDownloadPlanProcedure = "/syncvault.v1.FileService/GetDownloadPlan"
+	// FileServiceListTrashProcedure is the fully-qualified name of the FileService's ListTrash RPC.
+	FileServiceListTrashProcedure = "/syncvault.v1.FileService/ListTrash"
+	// FileServiceRestoreFromTrashProcedure is the fully-qualified name of the FileService's
+	// RestoreFromTrash RPC.
+	FileServiceRestoreFromTrashProcedure = "/syncvault.v1.FileService/RestoreFromTrash"
+	// FileServiceListVersionsProcedure is the fully-qualified name of the FileService's ListVersions
+	// RPC.
+	FileServiceListVersionsProcedure = "/syncvault.v1.FileService/ListVersions"
+	// FileServiceRestoreVersionProcedure is the fully-qualified name of the FileService's
+	// RestoreVersion RPC.
+	FileServiceRestoreVersionProcedure = "/syncvault.v1.FileService/RestoreVersion"
 )
 
 // FileServiceClient is a client for the syncvault.v1.FileService service.
@@ -60,6 +71,15 @@ type FileServiceClient interface {
 	Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error)
 	// Returns the chunk list of a version with presigned GET URLs (valid 15 minutes).
 	GetDownloadPlan(context.Context, *connect.Request[v1.GetDownloadPlanRequest]) (*connect.Response[v1.GetDownloadPlanResponse], error)
+	// Lists top-level deleted items (not their deleted descendants) with when they will be purged (30 days).
+	ListTrash(context.Context, *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error)
+	// Restores an item and the subtree deleted with it. If its old parent is gone it is restored to the
+	// namespace root; a name clash gets a conflicted-copy style suffix.
+	RestoreFromTrash(context.Context, *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error)
+	// Newest first.
+	ListVersions(context.Context, *connect.Request[v1.ListVersionsRequest]) (*connect.Response[v1.ListVersionsResponse], error)
+	// Creates a new version (origin "restore") pointing at the old chunk list; no bytes are copied.
+	RestoreVersion(context.Context, *connect.Request[v1.RestoreVersionRequest]) (*connect.Response[v1.RestoreVersionResponse], error)
 }
 
 // NewFileServiceClient constructs a client for the syncvault.v1.FileService service. By default, it
@@ -109,17 +129,45 @@ func NewFileServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(fileServiceMethods.ByName("GetDownloadPlan")),
 			connect.WithClientOptions(opts...),
 		),
+		listTrash: connect.NewClient[v1.ListTrashRequest, v1.ListTrashResponse](
+			httpClient,
+			baseURL+FileServiceListTrashProcedure,
+			connect.WithSchema(fileServiceMethods.ByName("ListTrash")),
+			connect.WithClientOptions(opts...),
+		),
+		restoreFromTrash: connect.NewClient[v1.RestoreFromTrashRequest, v1.RestoreFromTrashResponse](
+			httpClient,
+			baseURL+FileServiceRestoreFromTrashProcedure,
+			connect.WithSchema(fileServiceMethods.ByName("RestoreFromTrash")),
+			connect.WithClientOptions(opts...),
+		),
+		listVersions: connect.NewClient[v1.ListVersionsRequest, v1.ListVersionsResponse](
+			httpClient,
+			baseURL+FileServiceListVersionsProcedure,
+			connect.WithSchema(fileServiceMethods.ByName("ListVersions")),
+			connect.WithClientOptions(opts...),
+		),
+		restoreVersion: connect.NewClient[v1.RestoreVersionRequest, v1.RestoreVersionResponse](
+			httpClient,
+			baseURL+FileServiceRestoreVersionProcedure,
+			connect.WithSchema(fileServiceMethods.ByName("RestoreVersion")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // fileServiceClient implements FileServiceClient.
 type fileServiceClient struct {
-	listFolder      *connect.Client[v1.ListFolderRequest, v1.ListFolderResponse]
-	stat            *connect.Client[v1.StatRequest, v1.StatResponse]
-	createFolder    *connect.Client[v1.CreateFolderRequest, v1.CreateFolderResponse]
-	move            *connect.Client[v1.MoveRequest, v1.MoveResponse]
-	delete          *connect.Client[v1.DeleteRequest, v1.DeleteResponse]
-	getDownloadPlan *connect.Client[v1.GetDownloadPlanRequest, v1.GetDownloadPlanResponse]
+	listFolder       *connect.Client[v1.ListFolderRequest, v1.ListFolderResponse]
+	stat             *connect.Client[v1.StatRequest, v1.StatResponse]
+	createFolder     *connect.Client[v1.CreateFolderRequest, v1.CreateFolderResponse]
+	move             *connect.Client[v1.MoveRequest, v1.MoveResponse]
+	delete           *connect.Client[v1.DeleteRequest, v1.DeleteResponse]
+	getDownloadPlan  *connect.Client[v1.GetDownloadPlanRequest, v1.GetDownloadPlanResponse]
+	listTrash        *connect.Client[v1.ListTrashRequest, v1.ListTrashResponse]
+	restoreFromTrash *connect.Client[v1.RestoreFromTrashRequest, v1.RestoreFromTrashResponse]
+	listVersions     *connect.Client[v1.ListVersionsRequest, v1.ListVersionsResponse]
+	restoreVersion   *connect.Client[v1.RestoreVersionRequest, v1.RestoreVersionResponse]
 }
 
 // ListFolder calls syncvault.v1.FileService.ListFolder.
@@ -152,6 +200,26 @@ func (c *fileServiceClient) GetDownloadPlan(ctx context.Context, req *connect.Re
 	return c.getDownloadPlan.CallUnary(ctx, req)
 }
 
+// ListTrash calls syncvault.v1.FileService.ListTrash.
+func (c *fileServiceClient) ListTrash(ctx context.Context, req *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error) {
+	return c.listTrash.CallUnary(ctx, req)
+}
+
+// RestoreFromTrash calls syncvault.v1.FileService.RestoreFromTrash.
+func (c *fileServiceClient) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error) {
+	return c.restoreFromTrash.CallUnary(ctx, req)
+}
+
+// ListVersions calls syncvault.v1.FileService.ListVersions.
+func (c *fileServiceClient) ListVersions(ctx context.Context, req *connect.Request[v1.ListVersionsRequest]) (*connect.Response[v1.ListVersionsResponse], error) {
+	return c.listVersions.CallUnary(ctx, req)
+}
+
+// RestoreVersion calls syncvault.v1.FileService.RestoreVersion.
+func (c *fileServiceClient) RestoreVersion(ctx context.Context, req *connect.Request[v1.RestoreVersionRequest]) (*connect.Response[v1.RestoreVersionResponse], error) {
+	return c.restoreVersion.CallUnary(ctx, req)
+}
+
 // FileServiceHandler is an implementation of the syncvault.v1.FileService service.
 type FileServiceHandler interface {
 	ListFolder(context.Context, *connect.Request[v1.ListFolderRequest]) (*connect.Response[v1.ListFolderResponse], error)
@@ -163,6 +231,15 @@ type FileServiceHandler interface {
 	Delete(context.Context, *connect.Request[v1.DeleteRequest]) (*connect.Response[v1.DeleteResponse], error)
 	// Returns the chunk list of a version with presigned GET URLs (valid 15 minutes).
 	GetDownloadPlan(context.Context, *connect.Request[v1.GetDownloadPlanRequest]) (*connect.Response[v1.GetDownloadPlanResponse], error)
+	// Lists top-level deleted items (not their deleted descendants) with when they will be purged (30 days).
+	ListTrash(context.Context, *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error)
+	// Restores an item and the subtree deleted with it. If its old parent is gone it is restored to the
+	// namespace root; a name clash gets a conflicted-copy style suffix.
+	RestoreFromTrash(context.Context, *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error)
+	// Newest first.
+	ListVersions(context.Context, *connect.Request[v1.ListVersionsRequest]) (*connect.Response[v1.ListVersionsResponse], error)
+	// Creates a new version (origin "restore") pointing at the old chunk list; no bytes are copied.
+	RestoreVersion(context.Context, *connect.Request[v1.RestoreVersionRequest]) (*connect.Response[v1.RestoreVersionResponse], error)
 }
 
 // NewFileServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -208,6 +285,30 @@ func NewFileServiceHandler(svc FileServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(fileServiceMethods.ByName("GetDownloadPlan")),
 		connect.WithHandlerOptions(opts...),
 	)
+	fileServiceListTrashHandler := connect.NewUnaryHandler(
+		FileServiceListTrashProcedure,
+		svc.ListTrash,
+		connect.WithSchema(fileServiceMethods.ByName("ListTrash")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fileServiceRestoreFromTrashHandler := connect.NewUnaryHandler(
+		FileServiceRestoreFromTrashProcedure,
+		svc.RestoreFromTrash,
+		connect.WithSchema(fileServiceMethods.ByName("RestoreFromTrash")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fileServiceListVersionsHandler := connect.NewUnaryHandler(
+		FileServiceListVersionsProcedure,
+		svc.ListVersions,
+		connect.WithSchema(fileServiceMethods.ByName("ListVersions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	fileServiceRestoreVersionHandler := connect.NewUnaryHandler(
+		FileServiceRestoreVersionProcedure,
+		svc.RestoreVersion,
+		connect.WithSchema(fileServiceMethods.ByName("RestoreVersion")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/syncvault.v1.FileService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FileServiceListFolderProcedure:
@@ -222,6 +323,14 @@ func NewFileServiceHandler(svc FileServiceHandler, opts ...connect.HandlerOption
 			fileServiceDeleteHandler.ServeHTTP(w, r)
 		case FileServiceGetDownloadPlanProcedure:
 			fileServiceGetDownloadPlanHandler.ServeHTTP(w, r)
+		case FileServiceListTrashProcedure:
+			fileServiceListTrashHandler.ServeHTTP(w, r)
+		case FileServiceRestoreFromTrashProcedure:
+			fileServiceRestoreFromTrashHandler.ServeHTTP(w, r)
+		case FileServiceListVersionsProcedure:
+			fileServiceListVersionsHandler.ServeHTTP(w, r)
+		case FileServiceRestoreVersionProcedure:
+			fileServiceRestoreVersionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -253,4 +362,20 @@ func (UnimplementedFileServiceHandler) Delete(context.Context, *connect.Request[
 
 func (UnimplementedFileServiceHandler) GetDownloadPlan(context.Context, *connect.Request[v1.GetDownloadPlanRequest]) (*connect.Response[v1.GetDownloadPlanResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.FileService.GetDownloadPlan is not implemented"))
+}
+
+func (UnimplementedFileServiceHandler) ListTrash(context.Context, *connect.Request[v1.ListTrashRequest]) (*connect.Response[v1.ListTrashResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.FileService.ListTrash is not implemented"))
+}
+
+func (UnimplementedFileServiceHandler) RestoreFromTrash(context.Context, *connect.Request[v1.RestoreFromTrashRequest]) (*connect.Response[v1.RestoreFromTrashResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.FileService.RestoreFromTrash is not implemented"))
+}
+
+func (UnimplementedFileServiceHandler) ListVersions(context.Context, *connect.Request[v1.ListVersionsRequest]) (*connect.Response[v1.ListVersionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.FileService.ListVersions is not implemented"))
+}
+
+func (UnimplementedFileServiceHandler) RestoreVersion(context.Context, *connect.Request[v1.RestoreVersionRequest]) (*connect.Response[v1.RestoreVersionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.FileService.RestoreVersion is not implemented"))
 }
