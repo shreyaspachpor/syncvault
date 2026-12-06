@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file syncvault/v1/files.proto.
  */
 export const file_syncvault_v1_files: GenFile = /*@__PURE__*/
-  fileDesc("ChhzeW5jdmF1bHQvdjEvZmlsZXMucHJvdG8SDHN5bmN2YXVsdC52MSL7AQoIRmlsZUluZm8SCgoCaWQYASABKAkSFAoMbmFtZXNwYWNlX2lkGAIgASgJEhEKCXBhcmVudF9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBmlzX2RpchgFIAEoCBIMCgRzaXplGAYgASgDEhcKD2N1cnJlbnRfdmVyc2lvbhgHIAEoAxIUCgxjb250ZW50X2hhc2gYCCABKAkSLgoKY3JlYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLbW9kaWZpZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjwKEUxpc3RGb2xkZXJSZXF1ZXN0EhQKDG5hbWVzcGFjZV9pZBgBIAEoCRIRCglmb2xkZXJfaWQYAiABKAkiYwoSTGlzdEZvbGRlclJlc3BvbnNlEicKB2VudHJpZXMYASADKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8SJAoEcGF0aBgCIAMoCzIWLnN5bmN2YXVsdC52MS5GaWxlSW5mbyIeCgtTdGF0UmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJIjQKDFN0YXRSZXNwb25zZRIkCgRmaWxlGAEgASgLMhYuc3luY3ZhdWx0LnYxLkZpbGVJbmZvImUKE0NyZWF0ZUZvbGRlclJlcXVlc3QSFAoMbmFtZXNwYWNlX2lkGAEgASgJEhEKCXBhcmVudF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgEIAEoCSI+ChRDcmVhdGVGb2xkZXJSZXNwb25zZRImCgZmb2xkZXIYASABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8idgoLTW92ZVJlcXVlc3QSDwoHZmlsZV9pZBgBIAEoCRIVCg1uZXdfcGFyZW50X2lkGAIgASgJEhAKCG5ld19uYW1lGAMgASgJEhQKDGJhc2VfdmVyc2lvbhgEIAEoAxIXCg9pZGVtcG90ZW5jeV9rZXkYBSABKAkiNAoMTW92ZVJlc3BvbnNlEiQKBGZpbGUYASABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8iOQoNRGVsZXRlUmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCSIQCg5EZWxldGVSZXNwb25zZSI9ChZHZXREb3dubG9hZFBsYW5SZXF1ZXN0Eg8KB2ZpbGVfaWQYASABKAkSEgoKdmVyc2lvbl9ubxgCIAEoAyJcCg1DaHVua0Rvd25sb2FkEgwKBGhhc2gYASABKAkSDgoGb2Zmc2V0GAIgASgDEg4KBmxlbmd0aBgDIAEoAxIQCghlbmNvZGluZxgEIAEoCRILCgN1cmwYBSABKAkigAEKF0dldERvd25sb2FkUGxhblJlc3BvbnNlEiQKBGZpbGUYASABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8SEgoKdmVyc2lvbl9ubxgCIAEoAxIrCgZjaHVua3MYAyADKAsyGy5zeW5jdmF1bHQudjEuQ2h1bmtEb3dubG9hZDLYAwoLRmlsZVNlcnZpY2USTwoKTGlzdEZvbGRlchIfLnN5bmN2YXVsdC52MS5MaXN0Rm9sZGVyUmVxdWVzdBogLnN5bmN2YXVsdC52MS5MaXN0Rm9sZGVyUmVzcG9uc2USPQoEU3RhdBIZLnN5bmN2YXVsdC52MS5TdGF0UmVxdWVzdBoaLnN5bmN2YXVsdC52MS5TdGF0UmVzcG9uc2USVQoMQ3JlYXRlRm9sZGVyEiEuc3luY3ZhdWx0LnYxLkNyZWF0ZUZvbGRlclJlcXVlc3QaIi5zeW5jdmF1bHQudjEuQ3JlYXRlRm9sZGVyUmVzcG9uc2USPQoETW92ZRIZLnN5bmN2YXVsdC52MS5Nb3ZlUmVxdWVzdBoaLnN5bmN2YXVsdC52MS5Nb3ZlUmVzcG9uc2USQwoGRGVsZXRlEhsuc3luY3ZhdWx0LnYxLkRlbGV0ZVJlcXVlc3QaHC5zeW5jdmF1bHQudjEuRGVsZXRlUmVzcG9uc2USXgoPR2V0RG93bmxvYWRQbGFuEiQuc3luY3ZhdWx0LnYxLkdldERvd25sb2FkUGxhblJlcXVlc3QaJS5zeW5jdmF1bHQudjEuR2V0RG93bmxvYWRQbGFuUmVzcG9uc2VCuwEKEGNvbS5zeW5jdmF1bHQudjFCCkZpbGVzUHJvdG9QAVpKZ2l0aHViLmNvbS9zaHJleWFzcGFjaHBvci9zeW5jdmF1bHQvcGtnL3Byb3RvL2dlbi9zeW5jdmF1bHQvdjE7c3luY3ZhdWx0djGiAgNTWFiqAgxTeW5jdmF1bHQuVjHKAgxTeW5jdmF1bHRcVjHiAhhTeW5jdmF1bHRcVjFcR1BCTWV0YWRhdGHqAg1TeW5jdmF1bHQ6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChhzeW5jdmF1bHQvdjEvZmlsZXMucHJvdG8SDHN5bmN2YXVsdC52MSL7AQoIRmlsZUluZm8SCgoCaWQYASABKAkSFAoMbmFtZXNwYWNlX2lkGAIgASgJEhEKCXBhcmVudF9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg4KBmlzX2RpchgFIAEoCBIMCgRzaXplGAYgASgDEhcKD2N1cnJlbnRfdmVyc2lvbhgHIAEoAxIUCgxjb250ZW50X2hhc2gYCCABKAkSLgoKY3JlYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLbW9kaWZpZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjwKEUxpc3RGb2xkZXJSZXF1ZXN0EhQKDG5hbWVzcGFjZV9pZBgBIAEoCRIRCglmb2xkZXJfaWQYAiABKAkiYwoSTGlzdEZvbGRlclJlc3BvbnNlEicKB2VudHJpZXMYASADKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8SJAoEcGF0aBgCIAMoCzIWLnN5bmN2YXVsdC52MS5GaWxlSW5mbyIeCgtTdGF0UmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJIjQKDFN0YXRSZXNwb25zZRIkCgRmaWxlGAEgASgLMhYuc3luY3ZhdWx0LnYxLkZpbGVJbmZvImUKE0NyZWF0ZUZvbGRlclJlcXVlc3QSFAoMbmFtZXNwYWNlX2lkGAEgASgJEhEKCXBhcmVudF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgEIAEoCSI+ChRDcmVhdGVGb2xkZXJSZXNwb25zZRImCgZmb2xkZXIYASABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8idgoLTW92ZVJlcXVlc3QSDwoHZmlsZV9pZBgBIAEoCRIVCg1uZXdfcGFyZW50X2lkGAIgASgJEhAKCG5ld19uYW1lGAMgASgJEhQKDGJhc2VfdmVyc2lvbhgEIAEoAxIXCg9pZGVtcG90ZW5jeV9rZXkYBSABKAkiNAoMTW92ZVJlc3BvbnNlEiQKBGZpbGUYASABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8iTAoNRGVsZXRlUmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCRIRCglwZXJtYW5lbnQYAyABKAgiEAoORGVsZXRlUmVzcG9uc2UiPQoWR2V0RG93bmxvYWRQbGFuUmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJEhIKCnZlcnNpb25fbm8YAiABKAMiXAoNQ2h1bmtEb3dubG9hZBIMCgRoYXNoGAEgASgJEg4KBm9mZnNldBgCIAEoAxIOCgZsZW5ndGgYAyABKAMSEAoIZW5jb2RpbmcYBCABKAkSCwoDdXJsGAUgASgJIoABChdHZXREb3dubG9hZFBsYW5SZXNwb25zZRIkCgRmaWxlGAEgASgLMhYuc3luY3ZhdWx0LnYxLkZpbGVJbmZvEhIKCnZlcnNpb25fbm8YAiABKAMSKwoGY2h1bmtzGAMgAygLMhsuc3luY3ZhdWx0LnYxLkNodW5rRG93bmxvYWQipgEKCVRyYXNoSXRlbRIkCgRmaWxlGAEgASgLMhYuc3luY3ZhdWx0LnYxLkZpbGVJbmZvEi4KCmRlbGV0ZWRfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiwKCHB1cmdlX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1vcmlnaW5hbF9wYXRoGAQgASgJIigKEExpc3RUcmFzaFJlcXVlc3QSFAoMbmFtZXNwYWNlX2lkGAEgASgJIjsKEUxpc3RUcmFzaFJlc3BvbnNlEiYKBWl0ZW1zGAEgAygLMhcuc3luY3ZhdWx0LnYxLlRyYXNoSXRlbSJDChdSZXN0b3JlRnJvbVRyYXNoUmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCSJAChhSZXN0b3JlRnJvbVRyYXNoUmVzcG9uc2USJAoEZmlsZRgBIAEoCzIWLnN5bmN2YXVsdC52MS5GaWxlSW5mbyKaAQoLRmlsZVZlcnNpb24SEgoKdmVyc2lvbl9ubxgBIAEoAxIMCgRzaXplGAIgASgDEhQKDGNvbnRlbnRfaGFzaBgDIAEoCRIOCgZvcmlnaW4YBCABKAkSEwoLZGV2aWNlX25hbWUYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiJgoTTGlzdFZlcnNpb25zUmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJIkMKFExpc3RWZXJzaW9uc1Jlc3BvbnNlEisKCHZlcnNpb25zGAEgAygLMhkuc3luY3ZhdWx0LnYxLkZpbGVWZXJzaW9uIlUKFVJlc3RvcmVWZXJzaW9uUmVxdWVzdBIPCgdmaWxlX2lkGAEgASgJEhIKCnZlcnNpb25fbm8YAiABKAMSFwoPaWRlbXBvdGVuY3lfa2V5GAMgASgJIlIKFlJlc3RvcmVWZXJzaW9uUmVzcG9uc2USJAoEZmlsZRgBIAEoCzIWLnN5bmN2YXVsdC52MS5GaWxlSW5mbxISCgp2ZXJzaW9uX25vGAIgASgDMr0GCgtGaWxlU2VydmljZRJPCgpMaXN0Rm9sZGVyEh8uc3luY3ZhdWx0LnYxLkxpc3RGb2xkZXJSZXF1ZXN0GiAuc3luY3ZhdWx0LnYxLkxpc3RGb2xkZXJSZXNwb25zZRI9CgRTdGF0Ehkuc3luY3ZhdWx0LnYxLlN0YXRSZXF1ZXN0Ghouc3luY3ZhdWx0LnYxLlN0YXRSZXNwb25zZRJVCgxDcmVhdGVGb2xkZXISIS5zeW5jdmF1bHQudjEuQ3JlYXRlRm9sZGVyUmVxdWVzdBoiLnN5bmN2YXVsdC52MS5DcmVhdGVGb2xkZXJSZXNwb25zZRI9CgRNb3ZlEhkuc3luY3ZhdWx0LnYxLk1vdmVSZXF1ZXN0Ghouc3luY3ZhdWx0LnYxLk1vdmVSZXNwb25zZRJDCgZEZWxldGUSGy5zeW5jdmF1bHQudjEuRGVsZXRlUmVxdWVzdBocLnN5bmN2YXVsdC52MS5EZWxldGVSZXNwb25zZRJeCg9HZXREb3dubG9hZFBsYW4SJC5zeW5jdmF1bHQudjEuR2V0RG93bmxvYWRQbGFuUmVxdWVzdBolLnN5bmN2YXVsdC52MS5HZXREb3dubG9hZFBsYW5SZXNwb25zZRJMCglMaXN0VHJhc2gSHi5zeW5jdmF1bHQudjEuTGlzdFRyYXNoUmVxdWVzdBofLnN5bmN2YXVsdC52MS5MaXN0VHJhc2hSZXNwb25zZRJhChBSZXN0b3JlRnJvbVRyYXNoEiUuc3luY3ZhdWx0LnYxLlJlc3RvcmVGcm9tVHJhc2hSZXF1ZXN0GiYuc3luY3ZhdWx0LnYxLlJlc3RvcmVGcm9tVHJhc2hSZXNwb25zZRJVCgxMaXN0VmVyc2lvbnMSIS5zeW5jdmF1bHQudjEuTGlzdFZlcnNpb25zUmVxdWVzdBoiLnN5bmN2YXVsdC52MS5MaXN0VmVyc2lvbnNSZXNwb25zZRJbCg5SZXN0b3JlVmVyc2lvbhIjLnN5bmN2YXVsdC52MS5SZXN0b3JlVmVyc2lvblJlcXVlc3QaJC5zeW5jdmF1bHQudjEuUmVzdG9yZVZlcnNpb25SZXNwb25zZUK7AQoQY29tLnN5bmN2YXVsdC52MUIKRmlsZXNQcm90b1ABWkpnaXRodWIuY29tL3NocmV5YXNwYWNocG9yL3N5bmN2YXVsdC9wa2cvcHJvdG8vZ2VuL3N5bmN2YXVsdC92MTtzeW5jdmF1bHR2MaICA1NYWKoCDFN5bmN2YXVsdC5WMcoCDFN5bmN2YXVsdFxWMeICGFN5bmN2YXVsdFxWMVxHUEJNZXRhZGF0YeoCDVN5bmN2YXVsdDo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message syncvault.v1.FileInfo
@@ -292,6 +292,13 @@ export type DeleteRequest = Message<"syncvault.v1.DeleteRequest"> & {
    * @generated from field: string idempotency_key = 2;
    */
   idempotencyKey: string;
+
+  /**
+   * Only for an item already in the trash: removes it (and its deleted subtree) now instead of after 30 days.
+   *
+   * @generated from field: bool permanent = 3;
+   */
+  permanent: boolean;
 };
 
 /**
@@ -409,6 +416,244 @@ export const GetDownloadPlanResponseSchema: GenMessage<GetDownloadPlanResponse> 
   messageDesc(file_syncvault_v1_files, 13);
 
 /**
+ * @generated from message syncvault.v1.TrashItem
+ */
+export type TrashItem = Message<"syncvault.v1.TrashItem"> & {
+  /**
+   * @generated from field: syncvault.v1.FileInfo file = 1;
+   */
+  file?: FileInfo | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp deleted_at = 2;
+   */
+  deletedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp purge_at = 3;
+   */
+  purgeAt?: Timestamp | undefined;
+
+  /**
+   * Where it lived, e.g. "/Photos/2026"; "/" for the namespace root.
+   *
+   * @generated from field: string original_path = 4;
+   */
+  originalPath: string;
+};
+
+/**
+ * Describes the message syncvault.v1.TrashItem.
+ * Use `create(TrashItemSchema)` to create a new message.
+ */
+export const TrashItemSchema: GenMessage<TrashItem> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 14);
+
+/**
+ * @generated from message syncvault.v1.ListTrashRequest
+ */
+export type ListTrashRequest = Message<"syncvault.v1.ListTrashRequest"> & {
+  /**
+   * Empty means the caller's root namespace.
+   *
+   * @generated from field: string namespace_id = 1;
+   */
+  namespaceId: string;
+};
+
+/**
+ * Describes the message syncvault.v1.ListTrashRequest.
+ * Use `create(ListTrashRequestSchema)` to create a new message.
+ */
+export const ListTrashRequestSchema: GenMessage<ListTrashRequest> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 15);
+
+/**
+ * @generated from message syncvault.v1.ListTrashResponse
+ */
+export type ListTrashResponse = Message<"syncvault.v1.ListTrashResponse"> & {
+  /**
+   * @generated from field: repeated syncvault.v1.TrashItem items = 1;
+   */
+  items: TrashItem[];
+};
+
+/**
+ * Describes the message syncvault.v1.ListTrashResponse.
+ * Use `create(ListTrashResponseSchema)` to create a new message.
+ */
+export const ListTrashResponseSchema: GenMessage<ListTrashResponse> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 16);
+
+/**
+ * @generated from message syncvault.v1.RestoreFromTrashRequest
+ */
+export type RestoreFromTrashRequest = Message<"syncvault.v1.RestoreFromTrashRequest"> & {
+  /**
+   * @generated from field: string file_id = 1;
+   */
+  fileId: string;
+
+  /**
+   * @generated from field: string idempotency_key = 2;
+   */
+  idempotencyKey: string;
+};
+
+/**
+ * Describes the message syncvault.v1.RestoreFromTrashRequest.
+ * Use `create(RestoreFromTrashRequestSchema)` to create a new message.
+ */
+export const RestoreFromTrashRequestSchema: GenMessage<RestoreFromTrashRequest> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 17);
+
+/**
+ * @generated from message syncvault.v1.RestoreFromTrashResponse
+ */
+export type RestoreFromTrashResponse = Message<"syncvault.v1.RestoreFromTrashResponse"> & {
+  /**
+   * @generated from field: syncvault.v1.FileInfo file = 1;
+   */
+  file?: FileInfo | undefined;
+};
+
+/**
+ * Describes the message syncvault.v1.RestoreFromTrashResponse.
+ * Use `create(RestoreFromTrashResponseSchema)` to create a new message.
+ */
+export const RestoreFromTrashResponseSchema: GenMessage<RestoreFromTrashResponse> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 18);
+
+/**
+ * @generated from message syncvault.v1.FileVersion
+ */
+export type FileVersion = Message<"syncvault.v1.FileVersion"> & {
+  /**
+   * @generated from field: int64 version_no = 1;
+   */
+  versionNo: bigint;
+
+  /**
+   * @generated from field: int64 size = 2;
+   */
+  size: bigint;
+
+  /**
+   * @generated from field: string content_hash = 3;
+   */
+  contentHash: string;
+
+  /**
+   * "upload", "restore" or "conflict".
+   *
+   * @generated from field: string origin = 4;
+   */
+  origin: string;
+
+  /**
+   * Name of the device that created it (empty if the device was deleted).
+   *
+   * @generated from field: string device_name = 5;
+   */
+  deviceName: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 6;
+   */
+  createdAt?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message syncvault.v1.FileVersion.
+ * Use `create(FileVersionSchema)` to create a new message.
+ */
+export const FileVersionSchema: GenMessage<FileVersion> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 19);
+
+/**
+ * @generated from message syncvault.v1.ListVersionsRequest
+ */
+export type ListVersionsRequest = Message<"syncvault.v1.ListVersionsRequest"> & {
+  /**
+   * @generated from field: string file_id = 1;
+   */
+  fileId: string;
+};
+
+/**
+ * Describes the message syncvault.v1.ListVersionsRequest.
+ * Use `create(ListVersionsRequestSchema)` to create a new message.
+ */
+export const ListVersionsRequestSchema: GenMessage<ListVersionsRequest> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 20);
+
+/**
+ * @generated from message syncvault.v1.ListVersionsResponse
+ */
+export type ListVersionsResponse = Message<"syncvault.v1.ListVersionsResponse"> & {
+  /**
+   * @generated from field: repeated syncvault.v1.FileVersion versions = 1;
+   */
+  versions: FileVersion[];
+};
+
+/**
+ * Describes the message syncvault.v1.ListVersionsResponse.
+ * Use `create(ListVersionsResponseSchema)` to create a new message.
+ */
+export const ListVersionsResponseSchema: GenMessage<ListVersionsResponse> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 21);
+
+/**
+ * @generated from message syncvault.v1.RestoreVersionRequest
+ */
+export type RestoreVersionRequest = Message<"syncvault.v1.RestoreVersionRequest"> & {
+  /**
+   * @generated from field: string file_id = 1;
+   */
+  fileId: string;
+
+  /**
+   * @generated from field: int64 version_no = 2;
+   */
+  versionNo: bigint;
+
+  /**
+   * @generated from field: string idempotency_key = 3;
+   */
+  idempotencyKey: string;
+};
+
+/**
+ * Describes the message syncvault.v1.RestoreVersionRequest.
+ * Use `create(RestoreVersionRequestSchema)` to create a new message.
+ */
+export const RestoreVersionRequestSchema: GenMessage<RestoreVersionRequest> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 22);
+
+/**
+ * @generated from message syncvault.v1.RestoreVersionResponse
+ */
+export type RestoreVersionResponse = Message<"syncvault.v1.RestoreVersionResponse"> & {
+  /**
+   * @generated from field: syncvault.v1.FileInfo file = 1;
+   */
+  file?: FileInfo | undefined;
+
+  /**
+   * @generated from field: int64 version_no = 2;
+   */
+  versionNo: bigint;
+};
+
+/**
+ * Describes the message syncvault.v1.RestoreVersionResponse.
+ * Use `create(RestoreVersionResponseSchema)` to create a new message.
+ */
+export const RestoreVersionResponseSchema: GenMessage<RestoreVersionResponse> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_files, 23);
+
+/**
  * FileService browses and edits the file tree of a namespace. Every RPC checks namespace membership.
  * Errors: NAME_INVALID (invalid_argument) and NAME_TAKEN (already_exists) carry an ErrorDetail.
  *
@@ -468,6 +713,47 @@ export const FileService: GenService<{
     methodKind: "unary";
     input: typeof GetDownloadPlanRequestSchema;
     output: typeof GetDownloadPlanResponseSchema;
+  },
+  /**
+   * Lists top-level deleted items (not their deleted descendants) with when they will be purged (30 days).
+   *
+   * @generated from rpc syncvault.v1.FileService.ListTrash
+   */
+  listTrash: {
+    methodKind: "unary";
+    input: typeof ListTrashRequestSchema;
+    output: typeof ListTrashResponseSchema;
+  },
+  /**
+   * Restores an item and the subtree deleted with it. If its old parent is gone it is restored to the
+   * namespace root; a name clash gets a conflicted-copy style suffix.
+   *
+   * @generated from rpc syncvault.v1.FileService.RestoreFromTrash
+   */
+  restoreFromTrash: {
+    methodKind: "unary";
+    input: typeof RestoreFromTrashRequestSchema;
+    output: typeof RestoreFromTrashResponseSchema;
+  },
+  /**
+   * Newest first.
+   *
+   * @generated from rpc syncvault.v1.FileService.ListVersions
+   */
+  listVersions: {
+    methodKind: "unary";
+    input: typeof ListVersionsRequestSchema;
+    output: typeof ListVersionsResponseSchema;
+  },
+  /**
+   * Creates a new version (origin "restore") pointing at the old chunk list; no bytes are copied.
+   *
+   * @generated from rpc syncvault.v1.FileService.RestoreVersion
+   */
+  restoreVersion: {
+    methodKind: "unary";
+    input: typeof RestoreVersionRequestSchema;
+    output: typeof RestoreVersionResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_syncvault_v1_files, 0);

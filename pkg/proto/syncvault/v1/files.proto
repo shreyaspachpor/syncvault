@@ -16,6 +16,15 @@ service FileService {
   rpc Delete(DeleteRequest) returns (DeleteResponse);
   // Returns the chunk list of a version with presigned GET URLs (valid 15 minutes).
   rpc GetDownloadPlan(GetDownloadPlanRequest) returns (GetDownloadPlanResponse);
+  // Lists top-level deleted items (not their deleted descendants) with when they will be purged (30 days).
+  rpc ListTrash(ListTrashRequest) returns (ListTrashResponse);
+  // Restores an item and the subtree deleted with it. If its old parent is gone it is restored to the
+  // namespace root; a name clash gets a conflicted-copy style suffix.
+  rpc RestoreFromTrash(RestoreFromTrashRequest) returns (RestoreFromTrashResponse);
+  // Newest first.
+  rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse);
+  // Creates a new version (origin "restore") pointing at the old chunk list; no bytes are copied.
+  rpc RestoreVersion(RestoreVersionRequest) returns (RestoreVersionResponse);
 }
 
 message FileInfo {
@@ -86,6 +95,8 @@ message MoveResponse {
 message DeleteRequest {
   string file_id = 1;
   string idempotency_key = 2;
+  // Only for an item already in the trash: removes it (and its deleted subtree) now instead of after 30 days.
+  bool permanent = 3;
 }
 
 message DeleteResponse {}
@@ -111,4 +122,60 @@ message GetDownloadPlanResponse {
   FileInfo file = 1;
   int64 version_no = 2;
   repeated ChunkDownload chunks = 3;
+}
+
+message TrashItem {
+  FileInfo file = 1;
+  google.protobuf.Timestamp deleted_at = 2;
+  google.protobuf.Timestamp purge_at = 3;
+  // Where it lived, e.g. "/Photos/2026"; "/" for the namespace root.
+  string original_path = 4;
+}
+
+message ListTrashRequest {
+  // Empty means the caller's root namespace.
+  string namespace_id = 1;
+}
+
+message ListTrashResponse {
+  repeated TrashItem items = 1;
+}
+
+message RestoreFromTrashRequest {
+  string file_id = 1;
+  string idempotency_key = 2;
+}
+
+message RestoreFromTrashResponse {
+  FileInfo file = 1;
+}
+
+message FileVersion {
+  int64 version_no = 1;
+  int64 size = 2;
+  string content_hash = 3;
+  // "upload", "restore" or "conflict".
+  string origin = 4;
+  // Name of the device that created it (empty if the device was deleted).
+  string device_name = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message ListVersionsRequest {
+  string file_id = 1;
+}
+
+message ListVersionsResponse {
+  repeated FileVersion versions = 1;
+}
+
+message RestoreVersionRequest {
+  string file_id = 1;
+  int64 version_no = 2;
+  string idempotency_key = 3;
+}
+
+message RestoreVersionResponse {
+  FileInfo file = 1;
+  int64 version_no = 2;
 }
