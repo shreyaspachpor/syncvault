@@ -15,6 +15,7 @@ import {
   type ErrorReason,
 } from './gen/syncvault/v1/errors_pb'
 import { FileService } from './gen/syncvault/v1/files_pb'
+import { SyncService } from './gen/syncvault/v1/sync_pb'
 import { UploadService } from './gen/syncvault/v1/upload_pb'
 
 // Access token lives in memory only; the refresh token is an HttpOnly cookie.
@@ -86,6 +87,7 @@ export const auth = createClient(AuthService, transport)
 export const devices = createClient(DeviceService, transport)
 export const files = createClient(FileService, transport)
 export const uploads = createClient(UploadService, transport)
+export const sync = createClient(SyncService, transport)
 
 /** The machine-readable reason a Connect error carries, if any. */
 export function reasonOf(e: unknown): ErrorReason | undefined {

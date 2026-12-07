@@ -52,14 +52,14 @@ SELECT (count(*) > 0)::boolean AS found FROM up u WHERE u.id = sqlc.arg(folder):
 -- name: MoveFile :exec
 UPDATE files SET parent_id = sqlc.narg(parent_id), name = sqlc.arg(name) WHERE id = sqlc.arg(id);
 
--- name: SoftDeleteSubtree :execrows
+-- name: SoftDeleteSubtree :many
 -- now() is the transaction time, so the whole subtree gets one deleted_at.
 WITH RECURSIVE sub AS (
     SELECT f.id FROM files f WHERE f.id = $1 AND f.deleted_at IS NULL
     UNION ALL
     SELECT f.id FROM files f JOIN sub ON f.parent_id = sub.id WHERE f.deleted_at IS NULL
 )
-UPDATE files SET deleted_at = now() WHERE id IN (SELECT id FROM sub);
+UPDATE files SET deleted_at = now() WHERE id IN (SELECT id FROM sub) RETURNING id;
 
 -- name: GetVersionChunks :many
 SELECT vc.chunk_hash, vc."offset", vc.length, c.encoding, c.storage_key
