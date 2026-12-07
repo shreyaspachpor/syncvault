@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/shreyaspachpor/syncvault/pkg/names"
+
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -186,7 +188,7 @@ func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSessi
 func (s *Service) conflictedCopy(ctx context.Context, q *db.Queries, ns, parent pgtype.UUID, name, device string) (pgtype.UUID, error) {
 	at := s.now()
 	for n := 1; n <= maxConflictTries; n++ {
-		id, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: ns, ParentID: parent, Name: files.ConflictName(name, device, at, n)})
+		id, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: ns, ParentID: parent, Name: names.Conflict(name, device, at, n)})
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return id, err
 		}

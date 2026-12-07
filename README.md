@@ -6,7 +6,7 @@ Go server and desktop client, React web app, PostgreSQL, SeaweedFS (S3 API) and 
 
 ## Status
 
-**CP1 in progress: accounts, sessions and devices.** Sign-up and login with a password or a passkey, rotating refresh tokens, and device management. CP0 (scaffold and dev environment) is done; features arrive checkpoint by checkpoint (see [progress](docs/progress.md)). Benchmarks will be published here once `make bench` measures them (CP3 and CP9).
+**CP6 done: desktop sync client.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, and a desktop client that keeps a folder in sync (a save on one machine reaches another in under 2 s locally). Next: conflicts, moves and the deterministic simulator (CP7). See the [progress log](docs/progress.md) for details and benchmarks.
 
 ## Run it locally
 
@@ -22,6 +22,8 @@ make web               # web app on http://localhost:5173
 Check it: `curl localhost:8080/healthz` and `curl localhost:8080/readyz`.
 
 End-to-end tests: with `make dev` and `make server` running, install the browser once (`npx --prefix web playwright install chromium`), then run `make e2e`.
+
+Desktop client: `go build -o bin/ ./client/cmd/syncvault`, then `bin/syncvault login --server http://localhost:5173` (opens the browser to link the computer) and `bin/syncvault start`. It syncs `~/SyncVault`; `syncvault status`, `pause`, `resume`, `conflicts` and `logout` talk to the running daemon.
 
 Other targets: `make test` (needs Docker), `make lint`, `make proto`, `make sqlc`, `make build`, `make sim`, `make bench`. Run `make help` for the list.
 

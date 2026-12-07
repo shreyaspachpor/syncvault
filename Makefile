@@ -43,8 +43,9 @@ proto-lint: ## Lint the .proto files
 sqlc: ## Generate server/internal/db from server/queries with sqlc (Docker)
 	MSYS2_ARG_CONV_EXCL="*" docker run --rm -v "$(HOST_PWD)/server:/src" -w /src sqlc/sqlc:1.31.1 generate
 
+# checkptr (on with -race) rejects syncthing/notify's Windows ReadDirectoryChangesW buffer casts; off for that package only.
 test: ## Run all Go tests with the race detector
-	go test -race $(GO_PKGS)
+	go test -race -gcflags=github.com/syncthing/notify=-d=checkptr=0 $(GO_PKGS)
 
 lint: proto-lint ## golangci-lint per module, buf lint, ESLint, Prettier
 	@set -e; for m in $(MODULES); do echo "golangci-lint $$m"; (cd $$m && golangci-lint run ./...); done
