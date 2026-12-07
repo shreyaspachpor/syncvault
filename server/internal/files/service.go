@@ -86,8 +86,8 @@ func Load(ctx context.Context, q *db.Queries, user pgtype.UUID, id string) (db.F
 	return load(ctx, q, q.GetFileInfo, user, id)
 }
 
-// loadAny is Load that also finds items in the trash.
-func loadAny(ctx context.Context, q *db.Queries, user pgtype.UUID, id string) (db.FileInfo, namespaces.Access, error) {
+// LoadAny is Load that also finds items in the trash.
+func LoadAny(ctx context.Context, q *db.Queries, user pgtype.UUID, id string) (db.FileInfo, namespaces.Access, error) {
 	return load(ctx, q, q.GetFileInfoAny, user, id)
 }
 
@@ -109,10 +109,20 @@ func load(ctx context.Context, q *db.Queries, get func(context.Context, pgtype.U
 
 // Folder resolves an optional parent folder id inside namespace a: empty means the namespace root.
 func Folder(ctx context.Context, q *db.Queries, user pgtype.UUID, a namespaces.Access, id string) (pgtype.UUID, error) {
+	return folder(ctx, q, user, a, id, Load)
+}
+
+// FolderAny is Folder that also accepts a folder in the trash (an upload into it revives it).
+func FolderAny(ctx context.Context, q *db.Queries, user pgtype.UUID, a namespaces.Access, id string) (pgtype.UUID, error) {
+	return folder(ctx, q, user, a, id, LoadAny)
+}
+
+func folder(ctx context.Context, q *db.Queries, user pgtype.UUID, a namespaces.Access, id string,
+	load func(context.Context, *db.Queries, pgtype.UUID, string) (db.FileInfo, namespaces.Access, error)) (pgtype.UUID, error) {
 	if id == "" {
 		return pgtype.UUID{}, nil
 	}
-	f, _, err := Load(ctx, q, user, id)
+	f, _, err := load(ctx, q, user, id)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}

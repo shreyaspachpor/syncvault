@@ -12,10 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shreyaspachpor/syncvault/pkg/names"
+
 	"connectrpc.com/connect"
 
-	"github.com/shreyaspachpor/syncvault/client/internal/localdb"
 	"github.com/shreyaspachpor/syncvault/client/internal/scanner"
+	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
@@ -76,7 +78,7 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	if exists && !isDir {
 		if tag, ok := e.selfWrites[p]; ok {
 			delete(e.selfWrites, p)
-			if tag == (stamp{st.Size(), st.ModTime().UnixNano()}) {
+			if tag.size == st.Size() && tag.mtime == st.ModTime().UnixNano() && e.clock.Now().Sub(tag.at) < echoWindow {
 				return nil // the watcher's echo of our own download
 			}
 		}
@@ -84,6 +86,14 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	ent, known, err := e.db.Get(p)
 	if err != nil {
 		return err
+	}
+	if !known || exists { // not (or no longer) a delete to hold
+		e.mu.Lock()
+		delete(e.pendingDel, p)
+		e.mu.Unlock()
+	}
+	if known && !exists && e.holdDelete(p) {
+		return nil // maybe the first half of a move; decided when the create shows up or the window ends
 	}
 	if known && (!exists || ent.IsDir != isDir) { // deleted, or replaced by the other type
 		if err := e.api.Delete(ctx, ent.FileID); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
@@ -102,6 +112,9 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	case isDir:
 		if known {
 			return nil
+		}
+		if moved, err := e.moveFolder(ctx, p); moved || err != nil {
+			return err
 		}
 		if _, err := e.ensureFolder(ctx, p); err != nil {
 			return err
@@ -170,12 +183,18 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 		ent.Size, ent.MtimeNs = size, mtime
 		return e.db.Put(ent)
 	}
+	if !known {
+		if moved, err := e.moveFile(ctx, p, st, hash.String()); moved || err != nil {
+			return err
+		}
+	}
 
 	var sid string
 	var missing []*v1.ChunkUpload
+	replay := false // committed before, reply lost: changes since then may already have passed our cursor
 	if u, ok, _ := e.db.GetUpload(p); ok && u.Size == size && u.MtimeNs == mtime {
 		if s, err := e.api.GetUploadSession(ctx, u.SessionID); err == nil && (s.GetStatus() == "open" || s.GetStatus() == "committed") {
-			sid, missing = u.SessionID, s.GetMissing()
+			sid, missing, replay = u.SessionID, s.GetMissing(), s.GetStatus() == "committed"
 			e.log.Debug("resuming upload", "path", p, "missing", len(missing))
 		}
 	}
@@ -220,9 +239,24 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 	f := res.GetFile()
 	stored := localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: f.GetId(), Version: res.GetVersionNo(),
 		Size: size, MtimeNs: mtime, Hash: hash.String(), Chunks: dbChunks(chunks)}
+	if other, ok, err := e.db.ByFileID(f.GetId()); err != nil {
+		return err
+	} else if ok && other.Path != p { // replay: the file has since been moved and synced at its new path
+		if err := e.fs.Remove(e.abs(p)); err != nil && !isNotExist(err) {
+			return err
+		}
+		e.noteRecent(other.Path, "move")
+		return nil
+	}
 	if !res.GetConflictedCopy() {
 		e.noteRecent(p, "upload")
-		return e.db.Put(stored)
+		if err := e.db.Put(stored); err != nil {
+			return err
+		}
+		if replay || !e.placedAt(f, p) { // moved on the server meanwhile, by a change we may already have passed
+			return e.recheck(ctx, f.GetId())
+		}
+		return nil
 	}
 	// The server kept someone else's newer version and stored ours as a conflicted copy next to it.
 	cp := join(parent(p), f.GetName())
@@ -238,6 +272,11 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 	}
 	e.noteRecent(cp, "conflict")
 	e.emit(Event{Kind: ConflictCreated, Path: cp})
+	if replay {
+		if err := e.recheck(ctx, f.GetId()); err != nil {
+			return err
+		}
+	}
 	if !known {
 		return nil // the file that took the name arrives through the change log
 	}
@@ -312,6 +351,17 @@ func (e *Engine) ensureFolder(ctx context.Context, p string) (string, error) {
 				f, err = x, nil
 			}
 		}
+		if err != nil { // the name is taken by a file, or by a folder differing only in case
+			return "", e.moveAside(p)
+		}
+		if known, ok, kerr := e.db.ByFileID(f.GetId()); kerr != nil {
+			return "", kerr
+		} else if ok && known.Path != p { // our synced folder, renamed on the server: apply that rename first
+			if err := e.applyRemote(ctx, f.GetId(), f, false); err != nil {
+				return "", err
+			}
+			return "", errMovedAside // p's contents were moved aside or merged; the queue looks again
+		}
 	}
 	if err != nil {
 		return "", err
@@ -372,4 +422,158 @@ func (e *Engine) retry(ctx context.Context, fn func() error) error {
 		}
 		delay *= 2
 	}
+}
+
+// holdDelete reports whether the local delete of p should wait: for MoveWindow after it is first seen, in
+// case p was renamed or moved and its new path has not been handled yet.
+func (e *Engine) holdDelete(p string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, ok := e.pendingDel[p]
+	if !ok {
+		e.pendingDel[p] = e.clock.Now().Add(MoveWindow)
+		return true
+	}
+	if e.clock.Now().Before(t) {
+		return true
+	}
+	delete(e.pendingDel, p)
+	return false
+}
+
+// missing lists synced entries whose path is gone from disk (the old halves of possible moves), by path.
+// shortcut: reads the whole state table per new path; index by hash if large trees make it slow.
+func (e *Engine) missing(dir bool, hash string) ([]localdb.Entry, error) {
+	all, err := e.db.All()
+	if err != nil {
+		return nil, err
+	}
+	var out []localdb.Entry
+	for _, x := range all {
+		if x.IsDir != dir || (!dir && x.Hash != hash) {
+			continue
+		}
+		if _, err := e.fs.Stat(e.abs(x.Path)); isNotExist(err) {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
+// moveTo sends Move for the synced entry from, now at p on disk, and updates the state to match.
+func (e *Engine) moveTo(ctx context.Context, from localdb.Entry, p string) (bool, error) {
+	parentID, err := e.ensureFolder(ctx, parent(p))
+	if err != nil {
+		return false, err
+	}
+	if _, err := e.api.Move(ctx, from.FileID, parentID, path.Base(p)); err != nil {
+		switch connect.CodeOf(err) {
+		case connect.CodeNotFound, connect.CodeAlreadyExists, connect.CodeInvalidArgument:
+			return false, nil // gone or blocked on the server: sync the new path as new, the old as deleted
+		}
+		return false, err
+	}
+	if err := e.db.MoveTree(from.Path, p); err != nil {
+		return false, err
+	}
+	e.mu.Lock()
+	delete(e.pendingDel, from.Path)
+	e.mu.Unlock()
+	e.noteRecent(p, "move")
+	return true, nil
+}
+
+// moveFile turns a new file with the content of a synced file missing from disk into a Move.
+func (e *Engine) moveFile(ctx context.Context, p string, st fs.FileInfo, hash string) (bool, error) {
+	cands, err := e.missing(false, hash)
+	if err != nil || len(cands) == 0 {
+		return false, err
+	}
+	from := cands[0]
+	if ok, err := e.moveTo(ctx, from, p); !ok || err != nil {
+		return false, err
+	}
+	from.Path, from.Size, from.MtimeNs = p, st.Size(), st.ModTime().UnixNano()
+	return true, e.db.Put(from)
+}
+
+// moveFolder turns a new folder holding every child of a synced folder missing from disk into a Move. Everything
+// under it is then queued, so edits and deletes made along with the move still sync.
+func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
+	cands, err := e.missing(true, "")
+	if err != nil {
+		return false, err
+	}
+	for _, c := range cands {
+		kids, err := e.db.Children(c.Path)
+		if err != nil {
+			return false, err
+		}
+		if len(kids) == 0 && path.Base(c.Path) != path.Base(p) {
+			continue // an empty folder matches only by name
+		}
+		all := true
+		for _, k := range kids {
+			if _, err := e.fs.Stat(e.abs(join(p, path.Base(k.Path)))); err != nil {
+				all = false
+				break
+			}
+		}
+		if !all {
+			continue
+		}
+		if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
+			return false, err
+		}
+		e.enqueueTree(p)
+		return true, nil
+	}
+	return false, nil
+}
+
+// errMovedAside ends handling of a path whose folder was renamed locally; the new path is queued instead.
+var errMovedAside = errors.New("folder renamed to a conflicted copy")
+
+// moveAside renames the unsynced local folder p, whose name the server already has for something else
+// (as on a case-sensitive disk holding both "B" and "b"), to a conflicted-copy name and queues it.
+func (e *Engine) moveAside(p string) error {
+	now := e.clock.Now()
+	for n := 1; n <= 20; n++ {
+		cp := join(parent(p), names.Conflict(path.Base(p), e.cfg.DeviceName, now, n))
+		if _, err := e.fs.Stat(e.abs(cp)); !isNotExist(err) {
+			continue
+		}
+		if err := e.fs.Rename(e.abs(p), e.abs(cp)); err != nil {
+			return err
+		}
+		e.noteRecent(cp, "conflict")
+		e.emit(Event{Kind: ConflictCreated, Path: cp})
+		e.NotifyLocal(cp)
+		return errMovedAside
+	}
+	return fmt.Errorf("no free conflicted-copy name for %s", p)
+}
+
+// recheck applies file id's current server state, for when the change log may have passed it by.
+func (e *Engine) recheck(ctx context.Context, id string) error {
+	info, err := e.api.Stat(ctx, id)
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return e.applyRemote(ctx, id, nil, true)
+	}
+	if err != nil {
+		return err
+	}
+	return e.applyRemote(ctx, id, info, false)
+}
+
+// placedAt reports whether the server's name and folder for f match local path p.
+func (e *Engine) placedAt(f *v1.FileInfo, p string) bool {
+	if f.GetName() != path.Base(p) {
+		return false
+	}
+	if parent(p) == "" {
+		return f.GetParentId() == ""
+	}
+	ent, ok, err := e.db.Get(parent(p))
+	return err == nil && ok && ent.FileID == f.GetParentId()
 }

@@ -15,7 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
-	"github.com/shreyaspachpor/syncvault/client/internal/localdb"
+	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
@@ -150,16 +150,18 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 	}
 	p, err := e.remotePath(ctx, f)
 	if connect.CodeOf(err) == connect.CodeNotFound {
+		e.log.Debug("remote change skipped: its folder is gone", "id", id)
 		return nil // its folder is gone too; that delete arrives on its own
 	}
 	if err != nil {
 		return err
 	}
 	if e.ign.Match(p, f.GetIsDir()) {
+		e.log.Debug("remote change skipped: ignored", "path", p)
 		return nil
 	}
 	if known && ent.Path != p {
-		if err := e.moveLocal(ent.Path, p); err != nil {
+		if err := e.moveLocal(ctx, ent.Path, p); err != nil {
 			return err
 		}
 		ent.Path = p
@@ -175,6 +177,7 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 		return nil
 	}
 	if known && ent.Version >= f.GetCurrentVersion() {
+		e.log.Debug("remote change skipped: up to date", "path", p, "version", ent.Version)
 		return nil
 	}
 	return e.download(ctx, f.GetId(), p)
@@ -205,7 +208,40 @@ func (e *Engine) remotePath(ctx context.Context, f *v1.FileInfo) (string, error)
 	return "", fmt.Errorf("cannot place %s: its folder is not synced", f.GetName())
 }
 
-func (e *Engine) moveLocal(from, to string) error {
+func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
+	// The state may still give `to` to another item that has since been deleted or moved on the server:
+	// settle that one first. placing stops a swap (A to B's path, B to A's) from recursing forever.
+	if other, ok, err := e.db.Get(to); err != nil {
+		return err
+	} else if mover, _, _ := e.db.Get(from); ok && other.FileID != mover.FileID && !e.placing[other.FileID] {
+		e.placing[mover.FileID] = true
+		err := e.recheck(ctx, other.FileID)
+		delete(e.placing, mover.FileID)
+		if err != nil {
+			return err
+		}
+	}
+	if st, err := e.fs.Stat(e.abs(to)); err == nil && st.IsDir() { // a folder already lives at the destination
+		if _, ok, err := e.db.Get(to); err != nil {
+			return err
+		} else if !ok { // made locally, not synced yet: keep it under a conflicted-copy name
+			if err := e.moveAside(to); !errors.Is(err, errMovedAside) {
+				return err
+			}
+		} // else a synced folder that is itself moving away: the rename fails and is retried after that
+	} else if err == nil { // a file already lives at the destination
+		ent, ok, err := e.db.Get(to)
+		if err != nil {
+			return err
+		}
+		if !ok || !e.unmodified(ent) { // local work the server has not seen: never overwrite it
+			if err := e.keepConflictedCopy(ctx, to, false); err != nil {
+				return err
+			}
+		} else if err := e.db.DeleteTree(to); err != nil { // a synced copy of a file moving away too
+			return err
+		}
+	}
 	if err := e.fs.MkdirAll(e.abs(parent(to))); err != nil {
 		return err
 	}
@@ -213,7 +249,44 @@ func (e *Engine) moveLocal(from, to string) error {
 		return err
 	}
 	e.noteRecent(to, "move")
-	return e.db.MoveTree(from, to)
+	if err := e.db.MoveTree(from, to); err != nil {
+		return err
+	}
+	// Re-check what arrived: unsynced files carried along by a folder move now sit at new paths, and a
+	// source the user already deleted (or moved) locally is now a pending local delete (or move) at to.
+	e.NotifyLocal(to)
+	e.enqueueTree(to)
+	return nil
+}
+
+// enqueueTree queues every path under folder p, on disk and in the state database (nothing if p is a
+// file), so files carried by a move and synced files missing from disk are both looked at again. Synced,
+// unchanged files cost one stat each.
+func (e *Engine) enqueueTree(p string) {
+	var walk func(dir string)
+	walk = func(dir string) {
+		des, err := e.fs.ReadDir(e.abs(dir))
+		if err != nil {
+			return
+		}
+		for _, de := range des {
+			c := join(dir, de.Name())
+			e.NotifyLocal(c)
+			if de.IsDir() {
+				walk(c)
+			}
+		}
+	}
+	walk(p)
+	all, err := e.db.All()
+	if err != nil {
+		return // the next rescan covers it
+	}
+	for _, x := range all {
+		if strings.HasPrefix(x.Path, p+"/") {
+			e.NotifyLocal(x.Path)
+		}
+	}
 }
 
 // unmodified reports whether the file on disk is still the synced version (a missing file counts as unmodified).
@@ -252,7 +325,9 @@ func (e *Engine) removeLocal(ent localdb.Entry) error {
 	for _, x := range append(under, ent) {
 		switch {
 		case x.IsDir:
-			_ = e.fs.Remove(e.abs(x.Path)) // fails while edited files remain inside: they are kept
+			if err := e.fs.Remove(e.abs(x.Path)); err != nil && !isNotExist(err) {
+				e.NotifyLocal(x.Path) // edited files remain inside: the folder is recreated around them
+			}
 		case e.unmodified(x):
 			if err := e.fs.Remove(e.abs(x.Path)); err != nil && !isNotExist(err) {
 				return err
@@ -299,7 +374,7 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 			return e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: id, Version: plan.GetVersionNo(),
 				Size: st.Size(), MtimeNs: st.ModTime().UnixNano(), Hash: h.String(), Chunks: planChunks(plan)})
 		}
-		if err := e.keepConflictedCopy(ctx, p); err != nil {
+		if err := e.keepConflictedCopy(ctx, p, true); err != nil {
 			return err
 		}
 	}
@@ -331,7 +406,7 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 	if err != nil {
 		return err
 	}
-	e.selfWrites[p] = stamp{st.Size(), st.ModTime().UnixNano()}
+	e.selfWrites[p] = stamp{st.Size(), st.ModTime().UnixNano(), e.clock.Now()}
 	e.noteRecent(p, "download")
 	return e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: id, Version: plan.GetVersionNo(),
 		Size: st.Size(), MtimeNs: st.ModTime().UnixNano(), Hash: f.GetContentHash(), Chunks: planChunks(plan)})
@@ -401,7 +476,7 @@ func (e *Engine) fetch(ctx context.Context, plan *v1.GetDownloadPlanResponse, tm
 }
 
 // keepConflictedCopy renames the locally edited p to a conflicted-copy name and uploads it.
-func (e *Engine) keepConflictedCopy(ctx context.Context, p string) error {
+func (e *Engine) keepConflictedCopy(ctx context.Context, p string, inline bool) error {
 	now := e.clock.Now()
 	var cp string
 	for n := 1; ; n++ {
@@ -415,7 +490,9 @@ func (e *Engine) keepConflictedCopy(ctx context.Context, p string) error {
 	}
 	e.noteRecent(cp, "conflict")
 	e.emit(Event{Kind: ConflictCreated, Path: cp})
-	if err := e.handleLocal(ctx, cp); err != nil {
+	// During a local move it is only queued: handling it now could match it (move detection) to the very
+	// file being moved before the state says where that file is.
+	if !inline || e.handleLocal(ctx, cp) != nil {
 		e.NotifyLocal(cp) // retried from the queue
 	}
 	return nil
@@ -462,10 +539,45 @@ func (e *Engine) merkleResync(ctx context.Context) error {
 		if c.Kind == merkle.Removed {
 			continue
 		}
+		if err := e.placeAncestors(ctx, l, c.Path); err != nil {
+			return err
+		}
 		id := l.ids[c.Path]
 		info, err := e.api.Stat(ctx, id)
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := e.applyOne(ctx, id, info, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeAncestors applies, top-down, the server's placement of each folder above server path p whose id the
+// state database has at another path: a folder moved on the server must move locally before anything inside
+// it is placed by its parent's id.
+func (e *Engine) placeAncestors(ctx context.Context, l *treeLister, p string) error {
+	var chain []string
+	for a := parent(p); a != ""; a = parent(a) {
+		chain = append(chain, a)
+	}
+	slices.Reverse(chain)
+	for _, a := range chain {
+		id := l.ids[a]
+		ent, ok, err := e.db.ByFileID(id)
+		if err != nil {
+			return err
+		}
+		if !ok || ent.Path == a {
+			continue
+		}
+		info, err := e.api.Stat(ctx, id)
+		if connect.CodeOf(err) == connect.CodeNotFound {
+			return nil
 		}
 		if err != nil {
 			return err
