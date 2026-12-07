@@ -63,8 +63,9 @@ build: ## Build the server, the client for every platform, and the web app into 
 
 # Deterministic simulator (sim/). `make sim` runs SIM_SEEDS seeds from SIM_FROM; `make sim SEED=<n>` replays one
 # seed exactly (add SIM_TRACE=1 for every call and the engines' logs). `make test` runs a quick 20.
-SIM_SEEDS ?= 1000
-SIM_FROM ?= 1
+# Target-specific: with the bare `export` above, global defaults would reach `make test` too.
+sim: SIM_SEEDS ?= 1000
+sim: SIM_FROM ?= 1
 sim: ## Run the sync simulator (SEED=<n> to replay one seed)
 	SEED=$(SEED) SIM_SEEDS=$(SIM_SEEDS) SIM_FROM=$(SIM_FROM) go test -count=1 -timeout 120m -run TestSeeds -v ./sim/
 
