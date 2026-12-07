@@ -19,6 +19,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
+	"github.com/shreyaspachpor/syncvault/server/internal/quota"
 )
 
 // maxConflictTries bounds the counter added to a conflicted copy's name when that name is taken too.
@@ -154,6 +155,9 @@ func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSessi
 		if err != nil {
 			return none, 0, "", err
 		}
+		if f.NamespaceID != sess.NamespaceID {
+			return none, 0, "", precondition("the file moved into a shared folder; start the upload again")
+		}
 		if f.DeletedAt.Valid {
 			// CP7 implements "edit wins: the file is restored"; until then the client keeps its local copy.
 			return none, 0, "", precondition("the file was deleted; upload it as a new file")
@@ -165,10 +169,14 @@ func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSessi
 		return id, 1, "conflict", err
 	}
 	if sess.ParentID.Valid {
-		if _, err := q.GetFileInfo(ctx, sess.ParentID); errors.Is(err, pgx.ErrNoRows) {
+		p, err := q.GetFileInfo(ctx, sess.ParentID)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return none, 0, "", precondition("the destination folder was deleted")
 		} else if err != nil {
 			return none, 0, "", err
+		}
+		if p.NamespaceID != sess.NamespaceID {
+			return none, 0, "", precondition("the destination folder moved into a shared folder; start the upload again")
 		}
 	}
 	id, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: sess.NamespaceID, ParentID: sess.ParentID, Name: sess.Name})
@@ -238,11 +246,9 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 	if err != nil {
 		return err
 	}
-	// Quota enforcement (QUOTA_EXCEEDED before any version is written) arrives in CP8; used_bytes is kept now.
-	if newBytes > 0 {
-		if err := q.AddUsedBytes(ctx, db.AddUsedBytesParams{NamespaceID: sess.NamespaceID, Bytes: newBytes}); err != nil {
-			return err
-		}
+	// Over quota rolls back the whole transaction, so no version is written.
+	if err := quota.Charge(ctx, q, sess.NamespaceID, newBytes); err != nil {
+		return err
 	}
 	return q.SetCurrentVersion(ctx, db.SetCurrentVersionParams{ID: fileID, VersionNo: version, Size: sess.Size})
 }

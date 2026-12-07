@@ -86,6 +86,9 @@ message MoveRequest {
   // Reserved for the conflict rules of CP7 (concurrent moves: last commit wins on the path).
   int64 base_version = 4;
   string idempotency_key = 5;
+  // With an empty new_parent_id: the namespace whose top level to move to (default: the item's own). Moving
+  // into another namespace (a shared folder, or out of one) creates the item there and trashes the source.
+  string new_namespace_id = 6;
 }
 
 message MoveResponse {

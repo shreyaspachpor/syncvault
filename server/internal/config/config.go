@@ -25,6 +25,8 @@ type Config struct {
 	WebOrigin        string
 	// LoginRateLimit is password-login attempts allowed per minute, per IP and per email.
 	LoginRateLimit int
+	// QuotaBytesDefault is the storage quota new accounts get.
+	QuotaBytesDefault int64
 	// RetentionInterval is how often the trash and version retention job runs.
 	RetentionInterval time.Duration
 	// WatchHeartbeat overrides WatchChanges' 25 s keep-alive; tests only, not read from the environment.
@@ -69,6 +71,9 @@ func Load() (Config, error) {
 	c.LoginRateLimit = n
 	if c.RetentionInterval, err = time.ParseDuration(opt("RETENTION_INTERVAL", "1h")); err != nil || c.RetentionInterval <= 0 {
 		return Config{}, errors.New("RETENTION_INTERVAL must be a positive duration such as 1h")
+	}
+	if c.QuotaBytesDefault, err = strconv.ParseInt(opt("QUOTA_BYTES_DEFAULT", "5368709120"), 10, 64); err != nil || c.QuotaBytesDefault < 0 {
+		return Config{}, errors.New("QUOTA_BYTES_DEFAULT must be a non-negative number of bytes")
 	}
 	c.S3PublicEndpoint = opt("S3_PUBLIC_ENDPOINT", c.S3Endpoint)
 	if len(c.JWTSecret) < 32 {

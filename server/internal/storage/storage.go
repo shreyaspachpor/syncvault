@@ -2,10 +2,13 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -41,7 +44,38 @@ type Blob interface {
 	PresignPut(ctx context.Context, key, encoding, checksumSHA256 string, ttl time.Duration) (string, map[string]string, error)
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error)
 	Head(ctx context.Context, key string) (Object, error)
+	// Get opens an object for server-side reads (public-link downloads).
+	Get(ctx context.Context, key string) (io.ReadCloser, Object, error)
+	// Copy copies an object server-side, metadata included (moving chunks between namespaces).
+	Copy(ctx context.Context, from, to string) error
 	Delete(ctx context.Context, key string) error
+}
+
+// copyConcurrency bounds parallel CopyObject calls in CopyAll.
+const copyConcurrency = 16
+
+// CopyAll copies from[i] to to[i] server-side, in parallel; it returns the first error.
+func CopyAll(ctx context.Context, b Blob, from, to []string) error {
+	var (
+		mu   sync.Mutex
+		wg   sync.WaitGroup
+		sem  = make(chan struct{}, copyConcurrency)
+		fail error
+	)
+	for i := range from {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			if err := b.Copy(ctx, from[i], to[i]); err != nil {
+				mu.Lock()
+				fail = cmp.Or(fail, err)
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return fail
 }
 
 // Key is the object key of a chunk: {namespace_id}/{hash[0:2]}/{hash}.
@@ -117,6 +151,25 @@ func (s *S3) Head(ctx context.Context, key string) (Object, error) {
 		return Object{}, err
 	}
 	return Object{Size: aws.ToInt64(out.ContentLength), Encoding: out.Metadata["enc"]}, nil
+}
+
+// Get implements Blob.
+func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, Object, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if notFound(err) {
+		return nil, Object{}, ErrNotFound
+	}
+	if err != nil {
+		return nil, Object{}, err
+	}
+	return out.Body, Object{Size: aws.ToInt64(out.ContentLength), Encoding: out.Metadata["enc"]}, nil
+}
+
+// Copy implements Blob.
+func (s *S3) Copy(ctx context.Context, from, to string) error {
+	src := s.bucket + "/" + from // chunk keys are only hex, dashes and slashes, so they need no URL escaping
+	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{Bucket: &s.bucket, Key: &to, CopySource: &src})
+	return err
 }
 
 // Delete implements Blob.

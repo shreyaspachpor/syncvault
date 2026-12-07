@@ -46,7 +46,7 @@ func (q *Queries) CopyVersionChunks(ctx context.Context, arg CopyVersionChunksPa
 
 const getFileInfoAny = `-- name: GetFileInfoAny :one
 
-SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at FROM file_info WHERE id = $1
+SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at, mount_namespace_id FROM file_info WHERE id = $1
 `
 
 // Versions, trash and retention (CP4).
@@ -68,6 +68,7 @@ func (q *Queries) GetFileInfoAny(ctx context.Context, id pgtype.UUID) (FileInfo,
 		&i.CreatedAt,
 		&i.ContentHash,
 		&i.ModifiedAt,
+		&i.MountNamespaceID,
 	)
 	return i, err
 }
@@ -95,7 +96,7 @@ func (q *Queries) GetVersion(ctx context.Context, arg GetVersionParams) (GetVers
 }
 
 const listTrash = `-- name: ListTrash :many
-SELECT fi.id, fi.namespace_id, fi.parent_id, fi.name, fi.is_dir, fi.size, fi.current_version, fi.deleted_at, fi.created_at, fi.content_hash, fi.modified_at FROM file_info fi
+SELECT fi.id, fi.namespace_id, fi.parent_id, fi.name, fi.is_dir, fi.size, fi.current_version, fi.deleted_at, fi.created_at, fi.content_hash, fi.modified_at, fi.mount_namespace_id FROM file_info fi
 LEFT JOIN files p ON p.id = fi.parent_id
 WHERE fi.namespace_id = $1 AND fi.deleted_at IS NOT NULL
   AND (p.id IS NULL OR p.deleted_at IS DISTINCT FROM fi.deleted_at)
@@ -128,6 +129,7 @@ func (q *Queries) ListTrash(ctx context.Context, namespaceID pgtype.UUID) ([]Lis
 			&i.FileInfo.CreatedAt,
 			&i.FileInfo.ContentHash,
 			&i.FileInfo.ModifiedAt,
+			&i.FileInfo.MountNamespaceID,
 		); err != nil {
 			return nil, err
 		}

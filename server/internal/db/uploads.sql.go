@@ -52,9 +52,10 @@ func (q *Queries) AddChunkRefs(ctx context.Context, arg AddChunkRefsParams) (int
 	return column_1, err
 }
 
-const addUsedBytes = `-- name: AddUsedBytes :exec
+const addUsedBytes = `-- name: AddUsedBytes :one
 UPDATE users SET used_bytes = used_bytes + $1
 WHERE users.id = (SELECT n.owner_id FROM namespaces n WHERE n.id = $2)
+RETURNING (used_bytes > quota_bytes)::boolean AS over
 `
 
 type AddUsedBytesParams struct {
@@ -62,9 +63,12 @@ type AddUsedBytesParams struct {
 	NamespaceID pgtype.UUID
 }
 
-func (q *Queries) AddUsedBytes(ctx context.Context, arg AddUsedBytesParams) error {
-	_, err := q.db.Exec(ctx, addUsedBytes, arg.Bytes, arg.NamespaceID)
-	return err
+// Charges the namespace's owner; over is true when the new total exceeds their quota.
+func (q *Queries) AddUsedBytes(ctx context.Context, arg AddUsedBytesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, addUsedBytes, arg.Bytes, arg.NamespaceID)
+	var over bool
+	err := row.Scan(&over)
+	return over, err
 }
 
 const createUploadSession = `-- name: CreateUploadSession :one
