@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shreyaspachpor/syncvault/pkg/names"
+
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -150,13 +152,13 @@ func (s *Service) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.
 	return connect.NewResponse(res), nil
 }
 
-// freeName returns name if no live sibling in parent has it, else the first free RestoredName.
+// freeName returns name if no live sibling in parent has it, else the first free names.Restored.
 func freeName(ctx context.Context, q *db.Queries, ns, parent pgtype.UUID, name string) (string, error) {
 	at := time.Now()
 	for n := 0; n <= maxRestoreTries; n++ {
 		cand := name
 		if n > 0 {
-			cand = RestoredName(name, at, n)
+			cand = names.Restored(name, at, n)
 		}
 		used, err := q.NameInUse(ctx, db.NameInUseParams{NamespaceID: ns, ParentID: parent, Name: cand})
 		if err != nil || !used {
