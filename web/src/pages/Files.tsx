@@ -9,7 +9,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { errorText, files, queryClient, reasonOf } from '../api'
+import { errorText, files, queryClient, reasonOf, sharedQuery } from '../api'
 import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import {
@@ -26,6 +26,8 @@ import { downloadFile } from '../upload/download'
 import ResumeUploads from '../upload/ResumeUploads'
 import UploadPanel from '../upload/UploadPanel'
 import { startUploads } from '../upload/uploads'
+import LinkDialog from './LinkDialog'
+import ShareDialog from './ShareDialog'
 import VersionHistory from './VersionHistory'
 
 type SortKey = 'name' | 'size' | 'modified'
@@ -35,6 +37,8 @@ type Dialog =
   | { kind: 'move'; items: FileInfo[] }
   | { kind: 'delete'; items: FileInfo[] }
   | { kind: 'history'; item: FileInfo }
+  | { kind: 'share'; item: FileInfo }
+  | { kind: 'link'; item: FileInfo }
 
 function nameError(e: unknown) {
   switch (reasonOf(e)) {
@@ -66,10 +70,24 @@ function sorted(entries: FileInfo[], key: SortKey, asc: boolean) {
 export default function Files() {
   const { folderId = '' } = useParams()
   const navigate = useNavigate()
+  const shared = useQuery(sharedQuery)
+  const shares = shared.data?.folders ?? []
+  // A mount is a folder entry pointing at a shared namespace; opening it lists that namespace's root.
+  const mount = shares.find((s) => s.mountId === folderId && folderId)
   const q = useQuery({
-    queryKey: ['folder', folderId],
-    queryFn: () => files.listFolder({ folderId }),
+    queryKey: ['folder', folderId, mount?.namespaceId ?? ''],
+    queryFn: () =>
+      files.listFolder(
+        mount ? { namespaceId: mount.namespaceId } : { folderId },
+      ),
+    // Only a folder id can be a mount, so the root need not wait for the share list.
+    enabled: !folderId || !shared.isPending,
   })
+  const ns = mount?.namespaceId ?? q.data?.path.at(-1)?.namespaceId ?? ''
+  const share = ns ? shares.find((s) => s.namespaceId === ns) : undefined
+  const readOnly = share?.role === 'viewer'
+  // Where uploads and new folders go: a share's root has no parent id, only its namespace.
+  const parentId = mount ? '' : folderId
   const [view, setView] = useState(
     () => (localStorage.getItem('sv.view') as 'list' | 'grid') ?? 'list',
   )
@@ -96,7 +114,7 @@ export default function Files() {
   }
 
   function upload(list: File[]) {
-    if (list.length) startUploads(list, folderId)
+    if (list.length) startUploads(list, parentId, undefined, ns)
   }
 
   // Drop files anywhere on the page.
@@ -118,7 +136,7 @@ export default function Files() {
       }
     }
     const drop = (e: DragEvent) => {
-      if (!e.dataTransfer) return
+      if (!e.dataTransfer || readOnly) return
       e.preventDefault()
       depth = 0
       setDragging(false)
@@ -137,7 +155,7 @@ export default function Files() {
           ? 'Folder upload arrives in a later version. Drop the files inside the folder instead.'
           : '',
       )
-      if (dropped.length) startUploads(dropped, folderId)
+      if (dropped.length) startUploads(dropped, parentId, undefined, ns)
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragover', over)
@@ -149,7 +167,7 @@ export default function Files() {
       window.removeEventListener('dragleave', leave)
       window.removeEventListener('drop', drop)
     }
-  }, [folderId])
+  }, [parentId, ns, readOnly])
 
   function focusRow(i: number) {
     const n = Math.max(0, Math.min(entries.length - 1, i))
@@ -190,7 +208,7 @@ export default function Files() {
     if (e.key in moves) focusRow(moves[e.key])
     else if (e.key === ' ' && item) toggle(item.id)
     else if (e.key === 'Enter' && item) open(item)
-    else if (e.key === 'Delete' && (chosen.length || item))
+    else if (e.key === 'Delete' && !readOnly && (chosen.length || item))
       setDialog({ kind: 'delete', items: chosen.length ? chosen : [item] })
     else return
     e.preventDefault()
@@ -209,6 +227,20 @@ export default function Files() {
               My files
             </Link>
           </li>
+          {share && (
+            <li className="flex items-center gap-1">
+              <span aria-hidden="true">/</span>
+              {mount ? (
+                <span aria-current="page" className="font-medium">
+                  {share.mountName}
+                </span>
+              ) : (
+                <Link to={`/f/${share.mountId}`} className={link}>
+                  {share.mountName}
+                </Link>
+              )}
+            </li>
+          )}
           {path.map((p, i) => (
             <li key={p.id} className="flex items-center gap-1">
               <span aria-hidden="true">/</span>
@@ -226,10 +258,21 @@ export default function Files() {
         </ol>
       </nav>
 
+      {share && share.role !== 'owner' && (
+        <p className="mb-2 text-sm text-gray-600 dark:text-gray-400">
+          Shared by {share.ownerDisplayName} · you can{' '}
+          {readOnly ? 'view and download' : 'edit'}
+        </p>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <button className={primary} onClick={() => fileInput.current?.click()}>
-          Upload
-        </button>
+        {!readOnly && (
+          <button
+            className={primary}
+            onClick={() => fileInput.current?.click()}
+          >
+            Upload
+          </button>
+        )}
         <input
           ref={fileInput}
           type="file"
@@ -252,19 +295,21 @@ export default function Files() {
             const f = e.target.files?.[0]
             const target = chosen[0]
             if (f && chosen.length === 1)
-              startUploads([f], folderId, {
+              startUploads([f], parentId, {
                 fileId: target.id,
                 baseVersion: target.currentVersion,
               })
             e.target.value = ''
           }}
         />
-        <button
-          className={secondary}
-          onClick={() => setDialog({ kind: 'new' })}
-        >
-          New folder
-        </button>
+        {!readOnly && (
+          <button
+            className={secondary}
+            onClick={() => setDialog({ kind: 'new' })}
+          >
+            New folder
+          </button>
+        )}
         <div className="ml-auto flex items-center gap-2">
           <label className="text-sm" htmlFor="sort">
             Sort by
@@ -322,7 +367,9 @@ export default function Files() {
         <p role="status">Loading…</p>
       ) : entries.length === 0 ? (
         <p className="rounded-lg border border-dashed border-gray-300 p-8 text-center text-gray-500 dark:border-gray-700">
-          This folder is empty. Drop files here or use Upload.
+          {readOnly
+            ? 'This folder is empty.'
+            : 'This folder is empty. Drop files here or use Upload.'}
         </p>
       ) : (
         <ul
@@ -338,6 +385,7 @@ export default function Files() {
         >
           {entries.map((f, i) => {
             const sel = selected.has(f.id)
+            const mounted = shares.find((s) => s.mountId === f.id)
             return (
               <li
                 key={f.id}
@@ -381,6 +429,12 @@ export default function Files() {
                   ) : (
                     <span className="block truncate font-medium">{f.name}</span>
                   )}
+                  {mounted && (
+                    <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-100">
+                      Shared
+                      {mounted.role !== 'owner' && ` · ${mounted.role}`}
+                    </span>
+                  )}
                 </div>
                 <div
                   role="gridcell"
@@ -404,7 +458,25 @@ export default function Files() {
           className="fixed inset-x-0 bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-gray-200 bg-white p-3 sm:static sm:mt-4 sm:rounded-lg sm:border dark:border-gray-800 dark:bg-gray-950"
         >
           <span className="mr-auto text-sm">{chosen.length} selected</span>
-          {chosen.length === 1 && (
+          {chosen.length === 1 &&
+            chosen[0].isDir &&
+            (!ns || shares.some((s) => s.mountId === chosen[0].id)) && (
+              <button
+                className={secondary}
+                onClick={() => setDialog({ kind: 'share', item: chosen[0] })}
+              >
+                Share
+              </button>
+            )}
+          {chosen.length === 1 && !readOnly && (
+            <button
+              className={secondary}
+              onClick={() => setDialog({ kind: 'link', item: chosen[0] })}
+            >
+              Get link
+            </button>
+          )}
+          {chosen.length === 1 && !readOnly && (
             <button
               className={secondary}
               onClick={() => setDialog({ kind: 'rename', item: chosen[0] })}
@@ -412,12 +484,14 @@ export default function Files() {
               Rename
             </button>
           )}
-          <button
-            className={secondary}
-            onClick={() => setDialog({ kind: 'move', items: chosen })}
-          >
-            Move
-          </button>
+          {!readOnly && (
+            <button
+              className={secondary}
+              onClick={() => setDialog({ kind: 'move', items: chosen })}
+            >
+              Move
+            </button>
+          )}
           {chosen.length === 1 && !chosen[0].isDir && (
             <button
               className={secondary}
@@ -435,20 +509,24 @@ export default function Files() {
               >
                 Version history
               </button>
-              <button
-                className={secondary}
-                onClick={() => versionInput.current?.click()}
-              >
-                Upload new version
-              </button>
+              {!readOnly && (
+                <button
+                  className={secondary}
+                  onClick={() => versionInput.current?.click()}
+                >
+                  Upload new version
+                </button>
+              )}
             </>
           )}
-          <button
-            className={danger}
-            onClick={() => setDialog({ kind: 'delete', items: chosen })}
-          >
-            Delete
-          </button>
+          {!readOnly && (
+            <button
+              className={danger}
+              onClick={() => setDialog({ kind: 'delete', items: chosen })}
+            >
+              Delete
+            </button>
+          )}
           <button className={link} onClick={() => setSelected(new Set())}>
             Clear selection
           </button>
@@ -467,19 +545,36 @@ export default function Files() {
       {(dialog?.kind === 'new' || dialog?.kind === 'rename') && (
         <NameDialog
           dialog={dialog}
-          parentId={folderId}
+          parentId={parentId}
+          namespaceId={ns}
           onClose={() => setDialog(null)}
         />
       )}
       {dialog?.kind === 'move' && (
         <MoveDialog
           items={dialog.items}
+          namespaceId={ns}
+          rootName={share?.mountName ?? 'My files'}
           onClose={() => setDialog(null)}
           onDone={() => setSelected(new Set())}
         />
       )}
       {dialog?.kind === 'history' && (
-        <VersionHistory file={dialog.item} onClose={() => setDialog(null)} />
+        <VersionHistory
+          file={dialog.item}
+          readOnly={readOnly}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'share' && (
+        <ShareDialog
+          folder={dialog.item}
+          share={shares.find((s) => s.mountId === dialog.item.id)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'link' && (
+        <LinkDialog file={dialog.item} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === 'delete' && (
         <DeleteDialog
@@ -495,10 +590,12 @@ export default function Files() {
 function NameDialog({
   dialog,
   parentId,
+  namespaceId,
   onClose,
 }: {
   dialog: { kind: 'new' } | { kind: 'rename'; item: FileInfo }
   parentId: string
+  namespaceId: string
   onClose: () => void
 }) {
   const [name, setName] = useState(
@@ -514,7 +611,13 @@ function NameDialog({
           newName: n,
           idempotencyKey,
         })
-      else await files.createFolder({ parentId, name: n, idempotencyKey })
+      else
+        await files.createFolder({
+          namespaceId,
+          parentId,
+          name: n,
+          idempotencyKey,
+        })
     },
     onSuccess: () => {
       invalidate()
@@ -555,19 +658,24 @@ function NameDialog({
   )
 }
 
+/** Moves stay inside the current namespace (own files or one share). */
 function MoveDialog({
   items,
+  namespaceId,
+  rootName,
   onClose,
   onDone,
 }: {
   items: FileInfo[]
+  namespaceId: string
+  rootName: string
   onClose: () => void
   onDone: () => void
 }) {
   const [dest, setDest] = useState('')
   const q = useQuery({
-    queryKey: ['folder', dest],
-    queryFn: () => files.listFolder({ folderId: dest }),
+    queryKey: ['folder', dest, namespaceId],
+    queryFn: () => files.listFolder({ namespaceId, folderId: dest }),
   })
   const m = useMutation({
     mutationFn: async () => {
@@ -598,7 +706,7 @@ function MoveDialog({
         className="mb-2 flex flex-wrap gap-1 text-sm"
       >
         <button className={link} onClick={() => setDest('')}>
-          My files
+          {rootName}
         </button>
         {path.map((p) => (
           <span key={p.id} className="flex gap-1">

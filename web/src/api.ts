@@ -8,13 +8,13 @@ import {
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
+import { AccountService } from './gen/syncvault/v1/account_pb'
 import { AuthService, type Session } from './gen/syncvault/v1/auth_pb'
 import { DeviceService } from './gen/syncvault/v1/device_pb'
-import {
-  ErrorDetailSchema,
-  type ErrorReason,
-} from './gen/syncvault/v1/errors_pb'
+import { ErrorDetailSchema, ErrorReason } from './gen/syncvault/v1/errors_pb'
 import { FileService } from './gen/syncvault/v1/files_pb'
+import { LinkService } from './gen/syncvault/v1/link_pb'
+import { ShareService } from './gen/syncvault/v1/share_pb'
 import { SyncService } from './gen/syncvault/v1/sync_pb'
 import { UploadService } from './gen/syncvault/v1/upload_pb'
 
@@ -88,6 +88,15 @@ export const devices = createClient(DeviceService, transport)
 export const files = createClient(FileService, transport)
 export const uploads = createClient(UploadService, transport)
 export const sync = createClient(SyncService, transport)
+export const shares = createClient(ShareService, transport)
+export const links = createClient(LinkService, transport)
+export const account = createClient(AccountService, transport)
+
+/** Shares the caller belongs to, its own included (role "owner"); used to spot mounts. */
+export const sharedQuery = {
+  queryKey: ['shared'],
+  queryFn: () => shares.listSharedWithMe({}),
+}
 
 /** The machine-readable reason a Connect error carries, if any. */
 export function reasonOf(e: unknown): ErrorReason | undefined {
@@ -195,6 +204,17 @@ export async function createPasskey(optionsJson: string) {
   return JSON.stringify(cred.toJSON())
 }
 
+/** Adds a passkey to the signed-in account. */
+export async function addPasskey() {
+  const begin = await auth.beginPasskeyRegistration({})
+  const credentialJson = await createPasskey(begin.optionsJson)
+  await auth.finishPasskeyRegistration({
+    challengeId: begin.challengeId,
+    credentialJson,
+    passkeyName: deviceInfo().name,
+  })
+}
+
 export async function getPasskey(optionsJson: string) {
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
     JSON.parse(optionsJson),
@@ -216,6 +236,8 @@ export function errorText(
       return 'This authenticator already has a passkey for this account.'
     return e.message
   }
+  if (reasonOf(e) === ErrorReason.QUOTA_EXCEEDED)
+    return 'Storage full. Delete files or empty the trash to make room.'
   const err = ConnectError.from(e)
   return byCode[err.code] ?? (err.rawMessage || 'Something went wrong')
 }
