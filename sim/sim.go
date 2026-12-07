@@ -46,7 +46,7 @@ const (
 	opsMax        = 120
 )
 
-// Debug, when set, receives the trace of every API call as it happens (SIM_TRACE=1 in the tests).
+// Debug receives, when set, the trace of every API call as it happens (SIM_TRACE=1 in the tests).
 var Debug io.Writer
 
 // Result summarises a run.
@@ -91,7 +91,8 @@ func Run(ctx context.Context, seed uint64) (Result, error) {
 	if Debug != nil {
 		tw = io.MultiWriter(h, Debug)
 	}
-	w := &world{seed: seed, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), trace: tw, traceH: h,
+	w := &world{seed: seed, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), //nolint:gosec // seeded on purpose: runs must replay
+		trace: tw, traceH: h,
 		faults: map[string]int{}, pending: map[string]int{}, ctx: ctx}
 	w.srv = memserver.New(time.Now)
 	n := 3 + w.rng.IntN(3)
