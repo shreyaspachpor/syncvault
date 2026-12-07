@@ -171,3 +171,39 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - The web's hidden-tab pause, 60 s poll and `CURSOR_EXPIRED` path have no automated test.
 
 **Benchmarks:** n/a
+
+## CP6: Desktop sync client (2026-12-08)
+
+**Built**
+
+- `syncvault` CLI: `login --server <url>` (opens `/link-device` in the browser; the signed-in web app registers the device and form-POSTs its tokens to a one-shot listener on 127.0.0.1, checked by a random `state`; `--password` for headless machines), `start [--headless]`, `status`, `pause`, `resume`, `conflicts`, `logout`. The running daemon is controlled over a token-protected local HTTP API. Refresh tokens live in the OS keychain; `SYNCVAULT_HOME` lets several clients run on one machine.
+- Sync engine: local state in SQLite (`~/.syncvault/state.db`: per-path file ID, version, size, mtime, hash, chunk list; cursors; upload sessions); startup walk (re-hash only when size/mtime changed) then Merkle resync; `syncthing/notify` watcher debounced 500 ms per path with a 1 s size/mtime stability check; hourly rescan; ignore rules (defaults plus `.syncvaultignore`, gitignore syntax); 4 parallel chunk uploads and 4 downloads; uploads resume from `upload_sessions`; `WatchChanges` → `ListChanges`, reconnect with backoff and 60 s polling; downloads via `.syncvault/tmp` and an atomic rename, tagged so the watcher does not echo them back; offline edits on both sides keep a conflicted copy.
+- Tray (`fyne.io/systray`): synced / syncing (with count) / paused / offline / error icons; menu with Open folder, Open web app, Recent changes (10), Pause/Resume, Settings (launch at login, bandwidth limit), Quit; a desktop notification when a conflicted copy is created.
+- JSON logs rotated at 10 MB under `~/.syncvault/logs`.
+- Web: `/link-device` page; signing in now returns you to the page you came from.
+- `pkg/names`: conflict and restore names, moved out of the server so the client uses the same code (the client had a copy).
+- Tests: unit tests for every client package; an in-memory fake server for engine tests (create/edit/delete, echo suppression, ignores, offline conflict, stale commit, delta edit, restart from cursor, determinism); `client/integration` runs two engines against the real server (Postgres, Valkey, SeaweedFS in testcontainers); Playwright 48/48 incl. two link-device tests. CI builds and tests the client natively on Linux, Windows and macOS.
+
+**Decisions for your review** (made autonomously)
+
+- Dependencies not named in the spec: `github.com/zalando/go-keyring` (OS keychain: Windows Credential Manager, macOS Keychain, Secret Service on Linux), `golang.org/x/term` (password prompt for `login --password`). Spec-named: `syncthing/notify`, `fyne.io/systray`, `modernc.org/sqlite`. `pkg` now depends on `golang.org/x/text` (already used by the server) for NFC in `pkg/names`.
+- Device linking uses the existing `RegisterDevice` RPC from the signed-in web app, so there is no contract change. The tokens travel by a top-level form POST to `127.0.0.1:<port>`; the page accepts only a numeric port and never another host.
+- Conflict names now replace `\` in the device name as well as `/` (Windows hostnames reach disk through the client).
+- `make test` turns off `checkptr` for `syncthing/notify` only: under `-race` it rejects that package's Windows `ReadDirectoryChangesW` buffer casts.
+- The macOS tray needs cgo, so `make build`'s cross-compiled darwin binaries are headless-only; CI's native macOS job builds the tray version.
+
+**Known gaps**
+
+- The bandwidth limit is saved from the tray but not applied to transfers yet.
+- Viewer-role read-only folders arrive with sharing (CP8); the full conflict rules table and move detection in CP7.
+- The tray was exercised on Windows only; Linux and macOS are compile- and CI-checked, not looked at.
+- Playwright's first run after `make dev` can time out on cold Vite/wasm builds (5 failures, all passing on the rerun).
+
+**Benchmarks** (`client/integration`, i7-1260P, all containers local)
+
+| Measure                                     | Result                     |
+| ------------------------------------------- | -------------------------- |
+| CP6 demo: file written on A complete on B   | 1.62–1.70 s (target < 5 s) |
+| Edit in B appears in A                      | 1.63 s                     |
+| 20 MiB file, small edit: bytes uploaded     | 1.17 MB (5.6%)             |
+| Restarted device catches up from its cursor | 118 ms                     |
