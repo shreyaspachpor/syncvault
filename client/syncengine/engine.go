@@ -532,7 +532,7 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 	e.queue = e.queue[1:]
 	delete(e.queued, p)
 	e.mu.Unlock()
-	if err := e.handleLocal(ctx, p); err != nil {
+	if err := e.handleLocal(ctx, p); err != nil && !errors.Is(err, errMovedAside) {
 		e.attempts[p]++
 		if e.attempts[p] < maxAttempts {
 			e.mu.Lock()
