@@ -154,7 +154,11 @@ type Engine struct {
 type stamp struct {
 	size  int64
 	mtime int64
+	at    time.Time // when the engine wrote it; the echo comes within seconds, or never (a missed event)
 }
+
+// echoWindow is how long a self-write tag waits for its watcher echo.
+const echoWindow = time.Minute
 
 // New prepares an engine; Run starts it.
 func New(cfg Config, deps Deps) (*Engine, error) {

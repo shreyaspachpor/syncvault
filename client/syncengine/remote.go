@@ -391,7 +391,7 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 	if err != nil {
 		return err
 	}
-	e.selfWrites[p] = stamp{st.Size(), st.ModTime().UnixNano()}
+	e.selfWrites[p] = stamp{st.Size(), st.ModTime().UnixNano(), e.clock.Now()}
 	e.noteRecent(p, "download")
 	return e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: id, Version: plan.GetVersionNo(),
 		Size: st.Size(), MtimeNs: st.ModTime().UnixNano(), Hash: f.GetContentHash(), Chunks: planChunks(plan)})
