@@ -88,7 +88,7 @@ func (s *Service) RestoreFromTrash(ctx context.Context, req *connect.Request[v1.
 	m := req.Msg
 	res, err := Idempotent(ctx, s.q, s.log, id.UserID, m.GetIdempotencyKey(), syncvaultv1connect.FileServiceRestoreFromTrashProcedure,
 		func() (*v1.RestoreFromTrashResponse, error) {
-			f, a, err := loadAny(ctx, s.q, id.UserID, m.GetFileId())
+			f, a, err := LoadAny(ctx, s.q, id.UserID, m.GetFileId())
 			if err != nil {
 				return nil, err
 			}
@@ -170,7 +170,7 @@ func freeName(ctx context.Context, q *db.Queries, ns, parent pgtype.UUID, name s
 
 // purge permanently deletes a trashed item and its trashed subtree (Delete with permanent=true).
 func (s *Service) purge(ctx context.Context, caller auth.Identity, fileID string) error {
-	f, a, err := loadAny(ctx, s.q, caller.UserID, fileID)
+	f, a, err := LoadAny(ctx, s.q, caller.UserID, fileID)
 	if err != nil {
 		return err
 	}
@@ -199,4 +199,31 @@ func (s *Service) purge(ctx context.Context, caller auth.Identity, fileID string
 		Publish(ctx, s.log, s.vk, a.NamespaceID, seq)
 	}
 	return err
+}
+
+// Revive brings id and every deleted folder above it back from the trash, without the rest of their
+// contents: an edit made elsewhere wins over a delete, and the folders are recreated around it. A revived
+// item whose name a live sibling now holds gets a names.Restored name. The caller holds the namespace tree
+// lock and writes the "restore" change rows for the returned ids, top-most last.
+func Revive(ctx context.Context, q *db.Queries, ns, id pgtype.UUID) ([]pgtype.UUID, error) {
+	var revived []pgtype.UUID
+	for id.Valid {
+		f, err := q.GetFileInfoAny(ctx, id)
+		if err != nil {
+			return nil, err // ErrNoRows: purged; the caller reports the item as gone
+		}
+		if !f.DeletedAt.Valid {
+			break // a live ancestor means everything above is live too
+		}
+		name, err := freeName(ctx, q, ns, f.ParentID, f.Name)
+		if err != nil {
+			return nil, err
+		}
+		if err := q.RestoreItem(ctx, db.RestoreItemParams{ID: f.ID, ParentID: f.ParentID, Name: name}); err != nil {
+			return nil, err
+		}
+		revived = append(revived, f.ID)
+		id = f.ParentID
+	}
+	return revived, nil
 }

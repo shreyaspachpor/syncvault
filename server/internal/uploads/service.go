@@ -215,7 +215,7 @@ func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUpload
 	p := db.CreateUploadSessionParams{UserID: id.UserID, DeviceID: id.DeviceID, BaseVersion: m.GetBaseVersion(), Size: m.GetSize()}
 	var a namespaces.Access
 	if m.GetFileId() != "" {
-		f, fa, err := files.Load(ctx, s.q, id.UserID, m.GetFileId())
+		f, fa, err := files.LoadAny(ctx, s.q, id.UserID, m.GetFileId()) // a deleted file: the edit revives it
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +233,7 @@ func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUpload
 		if p.Name, err = files.CleanName(m.GetName()); err != nil {
 			return nil, err
 		}
-		if p.ParentID, err = files.Folder(ctx, s.q, id.UserID, a, m.GetParentId()); err != nil {
+		if p.ParentID, err = files.FolderAny(ctx, s.q, id.UserID, a, m.GetParentId()); err != nil {
 			return nil, err
 		}
 	}
