@@ -6,7 +6,7 @@ Go server and desktop client, React web app, PostgreSQL, SeaweedFS (S3 API) and 
 
 ## Status
 
-**CP6 done: desktop sync client.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, and a desktop client that keeps a folder in sync (a save on one machine reaches another in under 2 s locally). Next: conflicts, moves and the deterministic simulator (CP7). See the [progress log](docs/progress.md) for details and benchmarks.
+**CP7 done: conflicts, moves and the deterministic simulator.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, and a seeded multi-device simulator (10,000 seeds pass; `make sim SEED=<n>` replays one). Next: sharing, public links and quotas (CP8). See the [progress log](docs/progress.md) for details and benchmarks.
 
 ## Run it locally
 

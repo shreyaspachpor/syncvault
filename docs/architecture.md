@@ -9,15 +9,17 @@ The full design is in [requirements.md](requirements.md):
 
 In short, clients send metadata and small RPCs to stateless Go API servers behind Caddy. Chunk bytes go straight between devices and SeaweedFS through presigned URLs. Postgres is the source of truth, and Valkey fans change notifications out between server instances.
 
-## Current state (CP0)
+## Current state (CP7)
 
-| Component | Where | State |
-| --- | --- | --- |
-| API server | `server/cmd/server` | `/healthz`, `/readyz` only |
-| Protocol | `pkg/proto/syncvault/v1` | Error reasons only; services arrive with their checkpoints |
-| Desktop client | `client/cmd/syncvault` | Stub CLI |
-| Simulator | `sim/` | Empty package (CP7) |
-| Web app | `web/` | Vite + React + Tailwind shell |
-| Dev stack | `deploy/docker-compose.yml` | Postgres, SeaweedFS, Valkey, Prometheus, Grafana |
+| Component      | Where                         | State                                                                        |
+| -------------- | ----------------------------- | ---------------------------------------------------------------------------- |
+| API server     | `server/cmd/server`           | Auth, devices, files, chunked uploads, versions, trash, change log, realtime |
+| Protocol       | `pkg/proto/syncvault/v1`      | Auth, Device, File, Upload and Sync services                                 |
+| Shared logic   | `pkg/`                        | Chunking, hashing, compression, Merkle, file names                           |
+| Desktop client | `client/cmd/syncvault`        | CLI, daemon and tray over the sync engine in `client/syncengine`             |
+| Server model   | `client/syncengine/memserver` | In-memory server with the sync semantics, for engine tests and the simulator |
+| Simulator      | `sim/`                        | Real engine, 3–5 devices, faults, invariants; `make sim SEED=<n>` replays    |
+| Web app        | `web/`                        | Drive, uploads, versions, trash, live updates, device linking                |
+| Dev stack      | `deploy/docker-compose.yml`   | Postgres, SeaweedFS, Valkey, Prometheus, Grafana                             |
 
 Decision records are in [adr/](adr/).
