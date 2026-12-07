@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "17 3 * * *" # nightly: 100,000 simulator seeds
 
 permissions:
   contents: read
@@ -29,6 +31,8 @@ jobs:
           test -z "$(git status --porcelain -- server/internal/db)"
       - name: Test (race) # integration tests start Postgres and Valkey with testcontainers (Docker is on the runner)
         run: go test -race ./pkg/... ./server/... ./client/... ./sim/...
+      - name: Simulator, 1,000 seeds
+        run: SIM_SEEDS=1000 go test -count=1 -timeout 30m -run TestSeeds ./sim/
       - name: Build server and clients
         run: |
           go build -o bin/ ./server/cmd/server
@@ -147,6 +151,29 @@ jobs:
         if: github.event_name == 'pull_request'
         run: web/node_modules/.bin/buf breaking --against '.git#branch=origin/${{ github.base_ref }}'
 
+  client:
+    # Native builds: the macOS tray needs cgo, so the cross-compiled darwin binaries above are headless-only.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - name: Test the client
+        run: go test ./client/...
+      - name: Build the client with the tray
+        env:
+          CGO_ENABLED: "1"
+        run: go build -o bin/ ./client/cmd/syncvault
+
   wasm:
     runs-on: ubuntu-latest
     env:
@@ -172,3 +199,19 @@ jobs:
       - run: npm ci --prefix web
       - name: WASM chunker matches the Go golden vectors
         run: make test-wasm
+
+  sim-nightly:
+    if: github.event_name == 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - name: Simulator, 10,000 seeds per shard
+        run: SIM_FROM=$((1 + ${{ matrix.shard }} * 10000)) SIM_SEEDS=10000 go test -count=1 -timeout 150m -run TestSeeds ./sim/
