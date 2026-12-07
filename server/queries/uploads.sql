@@ -50,6 +50,8 @@ WITH input AS (
 )
 SELECT COALESCE(sum(up.stored_size) FILTER (WHERE up.inserted), 0)::bigint FROM up;
 
--- name: AddUsedBytes :exec
+-- name: AddUsedBytes :one
+-- Charges the namespace's owner; over is true when the new total exceeds their quota.
 UPDATE users SET used_bytes = used_bytes + sqlc.arg(bytes)
-WHERE users.id = (SELECT n.owner_id FROM namespaces n WHERE n.id = sqlc.arg(namespace_id));
+WHERE users.id = (SELECT n.owner_id FROM namespaces n WHERE n.id = sqlc.arg(namespace_id))
+RETURNING (used_bytes > quota_bytes)::boolean AS over;

@@ -16,7 +16,7 @@ import (
 // Check reports whether one dependency is reachable.
 type Check func(context.Context) error
 
-// NewRouter returns the server's root handler. rpcs maps a Connect service path prefix to its handler.
+// NewRouter returns the server's root handler. rpcs maps a path prefix (a Connect service, or /s/ for public links) to its handler.
 func NewRouter(log *slog.Logger, checks map[string]Check, rpcs map[string]http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, withLogFields, middleware.Recoverer, requestLogger(log))

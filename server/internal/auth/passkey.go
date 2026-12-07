@@ -210,7 +210,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, req *connect.Re
 	} else {
 		var d db.Device
 		err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
-			if _, err := users.Create(ctx, q, c.UserID, c.Email, nil, c.DisplayName); err != nil {
+			if _, err := users.Create(ctx, q, c.UserID, c.Email, nil, c.DisplayName, s.Quota); err != nil {
 				return err
 			}
 			if err := q.CreatePasskey(ctx, pk); err != nil {
@@ -324,4 +324,55 @@ func (s *Service) FinishPasskeyLogin(ctx context.Context, req *connect.Request[v
 	res := connect.NewResponse(&v1.FinishPasskeyLoginResponse{Session: sess})
 	Deliver(res.Header(), sess, d.Platform)
 	return res, nil
+}
+
+// Reauthenticate confirms the signed-in user for a destructive action: their password, or for passkey-only
+// accounts a fresh passkey assertion from BeginPasskeyLogin. Attempts are limited like logins, per user.
+func (s *Service) Reauthenticate(ctx context.Context, userID pgtype.UUID, password, challengeID, credentialJSON string) error {
+	failed := connect.NewError(connect.CodePermissionDenied, errors.New("could not confirm it is you: check your password or passkey"))
+	if ok, err := Allow(ctx, s.vk, "rl:reauth:"+userID.String(), s.loginLimit); err != nil {
+		return Internal(ctx, s.log, err)
+	} else if !ok {
+		return RateLimited("too many attempts, try again in a minute")
+	}
+	hash, err := s.q.GetPasswordHash(ctx, userID)
+	if err != nil {
+		return Internal(ctx, s.log, err)
+	}
+	if password != "" {
+		if hash == nil || !VerifyPassword(*hash, password) {
+			return failed
+		}
+		return nil
+	}
+	if challengeID == "" {
+		return invalid("password or passkey assertion required")
+	}
+	c, err := s.takeChallenge(ctx, challengeID)
+	if err != nil {
+		return err
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBytes([]byte(credentialJSON))
+	if c.Purpose != "login" || err != nil {
+		return failed
+	}
+	u, err := s.loadUser(ctx, userID)
+	if err != nil {
+		return Internal(ctx, s.log, err)
+	}
+	_, cred, err := s.wa.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
+		if !bytes.Equal(userHandle, u.id.Bytes[:]) {
+			return nil, errors.New("the passkey belongs to another account")
+		}
+		return u, nil
+	}, c.Data, parsed)
+	if err != nil || cred.Authenticator.CloneWarning {
+		s.log.InfoContext(ctx, "reauthentication passkey rejected", "err", err)
+		return failed
+	}
+	err = s.q.UpdatePasskeyUse(ctx, db.UpdatePasskeyUseParams{CredentialID: cred.ID, SignCount: int64(cred.Authenticator.SignCount), BackupState: cred.Flags.BackupState})
+	if err != nil {
+		return Internal(ctx, s.log, err)
+	}
+	return nil
 }

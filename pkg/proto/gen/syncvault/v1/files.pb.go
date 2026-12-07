@@ -460,6 +460,9 @@ type MoveRequest struct {
 	// Reserved for the conflict rules of CP7 (concurrent moves: last commit wins on the path).
 	BaseVersion    int64  `protobuf:"varint,4,opt,name=base_version,json=baseVersion,proto3" json:"base_version,omitempty"`
 	IdempotencyKey string `protobuf:"bytes,5,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	// With an empty new_parent_id: the namespace whose top level to move to (default: the item's own). Moving
+	// into another namespace (a shared folder, or out of one) creates the item there and trashes the source.
+	NewNamespaceId string `protobuf:"bytes,6,opt,name=new_namespace_id,json=newNamespaceId,proto3" json:"new_namespace_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -525,6 +528,13 @@ func (x *MoveRequest) GetBaseVersion() int64 {
 func (x *MoveRequest) GetIdempotencyKey() string {
 	if x != nil {
 		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *MoveRequest) GetNewNamespaceId() string {
+	if x != nil {
+		return x.NewNamespaceId
 	}
 	return ""
 }
@@ -1437,13 +1447,14 @@ const file_syncvault_v1_files_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12'\n" +
 	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\"F\n" +
 	"\x14CreateFolderResponse\x12.\n" +
-	"\x06folder\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x06folder\"\xb1\x01\n" +
+	"\x06folder\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x06folder\"\xdb\x01\n" +
 	"\vMoveRequest\x12\x17\n" +
 	"\afile_id\x18\x01 \x01(\tR\x06fileId\x12\"\n" +
 	"\rnew_parent_id\x18\x02 \x01(\tR\vnewParentId\x12\x19\n" +
 	"\bnew_name\x18\x03 \x01(\tR\anewName\x12!\n" +
 	"\fbase_version\x18\x04 \x01(\x03R\vbaseVersion\x12'\n" +
-	"\x0fidempotency_key\x18\x05 \x01(\tR\x0eidempotencyKey\":\n" +
+	"\x0fidempotency_key\x18\x05 \x01(\tR\x0eidempotencyKey\x12(\n" +
+	"\x10new_namespace_id\x18\x06 \x01(\tR\x0enewNamespaceId\":\n" +
 	"\fMoveResponse\x12*\n" +
 	"\x04file\x18\x01 \x01(\v2\x16.syncvault.v1.FileInfoR\x04file\"o\n" +
 	"\rDeleteRequest\x12\x17\n" +
