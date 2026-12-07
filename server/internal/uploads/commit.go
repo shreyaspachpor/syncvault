@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/shreyaspachpor/syncvault/pkg/names"
+
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -115,9 +117,14 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 		if locked.Status != "open" {
 			return precondition("upload session was aborted")
 		}
-		fileID, version, origin, err := s.target(ctx, q, sess, device)
+		fileID, version, origin, revived, err := s.target(ctx, q, sess, device)
 		if err != nil {
 			return err
+		}
+		if len(revived) > 0 {
+			if _, err := files.Changes(ctx, q, sess.NamespaceID, revived, "restore", 0, sess.DeviceID); err != nil {
+				return err
+			}
 		}
 		if err := s.writeVersion(ctx, q, sess, id, fileID, version, origin, refs, uniq, stored); err != nil {
 			return err
@@ -147,54 +154,69 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 }
 
 // target picks the file and version number the commit writes: the next version of the edited file, a new
-// file, or a conflicted copy next to it when the edit is stale or the new file's name is taken.
-func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSession, device string) (pgtype.UUID, int64, string, error) {
+// file, or a conflicted copy next to it when the edit is stale or the new file's name is taken. An edit to a
+// deleted file, or a new file in a deleted folder, first revives what was deleted (edits win over deletes);
+// revived lists those items for the change log.
+func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSession, device string) (pgtype.UUID, int64, string, []pgtype.UUID, error) {
 	var none pgtype.UUID
+	gone := func(err error, what string) error {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return precondition(what + " was permanently deleted")
+		}
+		return err
+	}
 	if sess.FileID.Valid {
 		f, err := q.LockFile(ctx, sess.FileID)
 		if err != nil {
-			return none, 0, "", err
+			return none, 0, "", nil, gone(err, "the file")
 		}
 		if f.NamespaceID != sess.NamespaceID {
-			return none, 0, "", precondition("the file moved into a shared folder; start the upload again")
+			return none, 0, "", nil, precondition("the file moved into a shared folder; start the upload again")
 		}
+		var revived []pgtype.UUID
 		if f.DeletedAt.Valid {
-			// CP7 implements "edit wins: the file is restored"; until then the client keeps its local copy.
-			return none, 0, "", precondition("the file was deleted; upload it as a new file")
+			if revived, err = files.Revive(ctx, q, sess.NamespaceID, f.ID); err != nil {
+				return none, 0, "", nil, gone(err, "a folder above the file")
+			}
+			if f, err = q.LockFile(ctx, sess.FileID); err != nil { // re-read: Revive may have renamed it
+				return none, 0, "", nil, err
+			}
 		}
 		if f.CurrentVersion == sess.BaseVersion {
-			return f.ID, f.CurrentVersion + 1, "upload", nil
+			return f.ID, f.CurrentVersion + 1, "upload", revived, nil
 		}
 		id, err := s.conflictedCopy(ctx, q, sess.NamespaceID, f.ParentID, f.Name, device)
-		return id, 1, "conflict", err
+		return id, 1, "conflict", revived, err
 	}
 	if sess.ParentID.Valid {
-		p, err := q.GetFileInfo(ctx, sess.ParentID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return none, 0, "", precondition("the destination folder was deleted")
-		} else if err != nil {
-			return none, 0, "", err
+		p, err := q.LockFile(ctx, sess.ParentID) // a trashed parent is revived below
+		if err != nil {
+			return none, 0, "", nil, gone(err, "the destination folder")
 		}
 		if p.NamespaceID != sess.NamespaceID {
-			return none, 0, "", precondition("the destination folder moved into a shared folder; start the upload again")
+			return none, 0, "", nil, precondition("the destination folder moved into a shared folder; start the upload again")
 		}
+	}
+	revived, err := files.Revive(ctx, q, sess.NamespaceID, sess.ParentID)
+	if err != nil {
+		return none, 0, "", nil, gone(err, "the destination folder")
 	}
 	id, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: sess.NamespaceID, ParentID: sess.ParentID, Name: sess.Name})
 	if err == nil {
-		return id, 1, "upload", nil
+		return id, 1, "upload", revived, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return none, 0, "", err
+		return none, 0, "", nil, err
 	}
 	id, err = s.conflictedCopy(ctx, q, sess.NamespaceID, sess.ParentID, sess.Name, device)
-	return id, 1, "conflict", err
+	return id, 1, "conflict", revived, err
 }
 
 // conflictedCopy creates a new file named after name as a conflicted copy from device.
 func (s *Service) conflictedCopy(ctx context.Context, q *db.Queries, ns, parent pgtype.UUID, name, device string) (pgtype.UUID, error) {
 	at := s.now()
 	for n := 1; n <= maxConflictTries; n++ {
-		id, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: ns, ParentID: parent, Name: files.ConflictName(name, device, at, n)})
+		id, err := q.InsertFile(ctx, db.InsertFileParams{NamespaceID: ns, ParentID: parent, Name: names.Conflict(name, device, at, n)})
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return id, err
 		}

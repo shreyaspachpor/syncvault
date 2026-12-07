@@ -20,6 +20,7 @@ import {
 import { startLive, useLiveStatus } from './live'
 import Devices from './pages/Devices'
 import Files from './pages/Files'
+import LinkDevice from './pages/LinkDevice'
 import Login from './pages/Login'
 import Settings from './pages/Settings'
 import Shared from './pages/Shared'
@@ -37,14 +38,23 @@ function Loading() {
 
 function RequireAuth() {
   const { status } = useSession()
+  const location = useLocation()
   if (status === 'loading') return <Loading />
-  return status === 'signedIn' ? <Outlet /> : <Navigate to="/login" replace />
+  if (status === 'signedIn') return <Outlet />
+  // Come back here after signing in (e.g. /link-device opened by the desktop app).
+  return <Navigate to="/login" replace state={{ from: location }} />
 }
 
 function RequireGuest() {
   const { status } = useSession()
+  const from = (
+    useLocation().state as {
+      from?: { pathname: string; search: string }
+    } | null
+  )?.from
   if (status === 'loading') return <Loading />
-  return status === 'signedIn' ? <Navigate to="/" replace /> : <Outlet />
+  if (status !== 'signedIn') return <Outlet />
+  return <Navigate to={from ? from.pathname + from.search : '/'} replace />
 }
 
 function AddPasskeyPrompt() {
@@ -196,6 +206,7 @@ export default function App() {
           <Route path="/signup" element={<Signup />} />
         </Route>
         <Route element={<RequireAuth />}>
+          <Route path="/link-device" element={<LinkDevice />} />
           <Route element={<Shell />}>
             <Route index element={<FolderRoute />} />
             <Route path="/f/:folderId" element={<FolderRoute />} />

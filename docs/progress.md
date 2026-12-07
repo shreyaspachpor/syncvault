@@ -171,3 +171,77 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - The web's hidden-tab pause, 60 s poll and `CURSOR_EXPIRED` path have no automated test.
 
 **Benchmarks:** n/a
+
+## CP6: Desktop sync client (2026-12-08)
+
+**Built**
+
+- `syncvault` CLI: `login --server <url>` (opens `/link-device` in the browser; the signed-in web app registers the device and form-POSTs its tokens to a one-shot listener on 127.0.0.1, checked by a random `state`; `--password` for headless machines), `start [--headless]`, `status`, `pause`, `resume`, `conflicts`, `logout`. The running daemon is controlled over a token-protected local HTTP API. Refresh tokens live in the OS keychain; `SYNCVAULT_HOME` lets several clients run on one machine.
+- Sync engine: local state in SQLite (`~/.syncvault/state.db`: per-path file ID, version, size, mtime, hash, chunk list; cursors; upload sessions); startup walk (re-hash only when size/mtime changed) then Merkle resync; `syncthing/notify` watcher debounced 500 ms per path with a 1 s size/mtime stability check; hourly rescan; ignore rules (defaults plus `.syncvaultignore`, gitignore syntax); 4 parallel chunk uploads and 4 downloads; uploads resume from `upload_sessions`; `WatchChanges` → `ListChanges`, reconnect with backoff and 60 s polling; downloads via `.syncvault/tmp` and an atomic rename, tagged so the watcher does not echo them back; offline edits on both sides keep a conflicted copy.
+- Tray (`fyne.io/systray`): synced / syncing (with count) / paused / offline / error icons; menu with Open folder, Open web app, Recent changes (10), Pause/Resume, Settings (launch at login, bandwidth limit), Quit; a desktop notification when a conflicted copy is created.
+- JSON logs rotated at 10 MB under `~/.syncvault/logs`.
+- Web: `/link-device` page; signing in now returns you to the page you came from.
+- `pkg/names`: conflict and restore names, moved out of the server so the client uses the same code (the client had a copy).
+- Tests: unit tests for every client package; an in-memory fake server for engine tests (create/edit/delete, echo suppression, ignores, offline conflict, stale commit, delta edit, restart from cursor, determinism); `client/integration` runs two engines against the real server (Postgres, Valkey, SeaweedFS in testcontainers); Playwright 48/48 incl. two link-device tests. CI builds and tests the client natively on Linux, Windows and macOS.
+
+**Decisions for your review** (made autonomously)
+
+- Dependencies not named in the spec: `github.com/zalando/go-keyring` (OS keychain: Windows Credential Manager, macOS Keychain, Secret Service on Linux), `golang.org/x/term` (password prompt for `login --password`). Spec-named: `syncthing/notify`, `fyne.io/systray`, `modernc.org/sqlite`. `pkg` now depends on `golang.org/x/text` (already used by the server) for NFC in `pkg/names`.
+- Device linking uses the existing `RegisterDevice` RPC from the signed-in web app, so there is no contract change. The tokens travel by a top-level form POST to `127.0.0.1:<port>`; the page accepts only a numeric port and never another host.
+- Conflict names now replace `\` in the device name as well as `/` (Windows hostnames reach disk through the client).
+- `make test` turns off `checkptr` for `syncthing/notify` only: under `-race` it rejects that package's Windows `ReadDirectoryChangesW` buffer casts.
+- The macOS tray needs cgo, so `make build`'s cross-compiled darwin binaries are headless-only; CI's native macOS job builds the tray version.
+
+**Known gaps**
+
+- The bandwidth limit is saved from the tray but not applied to transfers yet.
+- Viewer-role read-only folders arrive with sharing (CP8); the full conflict rules table and move detection in CP7.
+- The tray was exercised on Windows only; Linux and macOS are compile- and CI-checked, not looked at.
+- Playwright's first run after `make dev` can time out on cold Vite/wasm builds (5 failures, all passing on the rerun).
+
+**Benchmarks** (`client/integration`, i7-1260P, all containers local)
+
+| Measure                                     | Result                     |
+| ------------------------------------------- | -------------------------- |
+| CP6 demo: file written on A complete on B   | 1.62–1.70 s (target < 5 s) |
+| Edit in B appears in A                      | 1.63 s                     |
+| 20 MiB file, small edit: bytes uploaded     | 1.17 MB (5.6%)             |
+| Restarted device catches up from its cursor | 118 ms                     |
+
+## CP7: Conflicts, moves and the deterministic simulator (2026-12-08)
+
+**Built**
+
+- Conflict rules, each with an engine test (`client/syncengine/rules_test.go`) and, for the server's part, an integration test (`server/cmd/server/conflicts_test.go`): stale edit → conflicted copy; edit on a file deleted elsewhere → the server revives the file and the deleted folders above it (not their other contents), renaming with `(restored …)` on a clash; two moves → last wins, no re-upload; taken name (case-insensitive) → conflicted copy; folder deleted while holding unsynced edits → the edits survive and the folder is recreated; local change vs newer server version → local conflicted copy, then the server version.
+- Move detection: a local delete is held for 2 s; a new file whose hash matches a synced file now missing from disk becomes `Move`, in either event order; a new folder holding every synced child of a missing folder becomes a folder `Move` (empty folders match by name). The other devices rename instead of downloading.
+- `sim/`: 3–5 devices running the real engine (`client/syncengine`) against an in-memory server model (`client/syncengine/memserver`) inside `testing/synctest` bubbles. Random creates, edits, renames, folder moves and deletes; faults: dropped requests, lost responses (a commit applied but its reply lost, as in a restart), failed chunk transfers, engine crashes, disk full, missed watcher events, delayed change notifications, devices offline, clock skew. After the run every device is brought online until quiet, then the invariants are checked: identical trees on every device and the server; every chunk of every committed version stored and every ref count equal to its uses; every content a device wrote, and the user did not overwrite or delete, exists as a file or a version. `make sim SEED=<n>` replays a seed exactly (a test checks that two runs make identical calls); `SIM_TRACE=1` prints every call and the engines' logs.
+- 10,000 seeds pass. CI runs 1,000 per push and 100,000 nightly (10 shards).
+
+**Bugs the simulator found** (all fixed, each now covered by the seeds that found it)
+
+- A remote move overwrote an unsynced local file or folder at the destination; it now becomes a conflicted copy.
+- Files carried along by a remote folder move, or deleted under it, were not re-checked until the hourly rescan.
+- A folder kept because it held unsynced edits was never recreated on the server.
+- A commit whose reply was lost, replayed later, could record a file the server had since moved or deleted.
+- A self-write tag that never got its watcher echo made a later identical file invisible to the engine.
+- Case-only folder clashes (`B` and `b` on a case-sensitive disk) retried forever; the local folder now moves aside as a conflicted copy.
+- The Merkle resync placed files through a parent folder's stale local path after a server-side folder move.
+- A folder renamed on the server only in case (`b` → `B`) was adopted by name when the device had its own unsynced `B`, leaving one folder at two local paths; the server's rename is now applied first and the local folder kept as a conflicted copy.
+- A conflicted copy made while applying a remote move could be matched, by move detection, to the very file being moved.
+- The simulator's in-memory disk renamed subtrees in map order and let a folder move into itself, so a seed did not always replay the same way; it now behaves like a real disk (and has a unit test).
+- `pkg/compress` created its zstd pool lazily, which broke under `testing/synctest`; it now warms up at init.
+
+**Decisions for your review** (made autonomously)
+
+- `client/internal/syncengine` and `client/internal/localdb` moved to `client/syncengine` and `client/localdb`: Go's `internal` rule kept the `sim/` module from importing them.
+- The simulator runs the real client engine against `memserver`, an in-memory model of the server's sync semantics, not the real server (whose logic lives in Postgres transactions). The real server's conflict behaviour is pinned by its integration tests. Network faults are injected at the engine's API interface rather than through `net.Pipe`.
+- Commits now revive deleted targets (`StartUpload` accepts a trashed file or folder); purged items still fail with `FAILED_PRECONDITION`.
+- `make test` runs 20 seeds (under `-race`); `make sim` runs 1,000.
+
+**Known gaps**
+
+- The simulated disk is case-sensitive (Linux-like); case-insensitive Windows/macOS disks are not simulated.
+- Clock skew changes device clocks only; the server model uses one clock. No injected chunk corruption (checksums are covered by unit tests).
+- The change stream is modelled as direct, sometimes-delayed notifications, not `WatchChanges`.
+
+**Benchmarks:** the simulator runs ~0.1 s per seed on one core (10,000 seeds in about 17 minutes).
