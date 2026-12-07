@@ -150,12 +150,14 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 	}
 	p, err := e.remotePath(ctx, f)
 	if connect.CodeOf(err) == connect.CodeNotFound {
+		e.log.Debug("remote change skipped: its folder is gone", "id", id)
 		return nil // its folder is gone too; that delete arrives on its own
 	}
 	if err != nil {
 		return err
 	}
 	if e.ign.Match(p, f.GetIsDir()) {
+		e.log.Debug("remote change skipped: ignored", "path", p)
 		return nil
 	}
 	if known && ent.Path != p {
@@ -175,6 +177,7 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 		return nil
 	}
 	if known && ent.Version >= f.GetCurrentVersion() {
+		e.log.Debug("remote change skipped: up to date", "path", p, "version", ent.Version)
 		return nil
 	}
 	return e.download(ctx, f.GetId(), p)
@@ -206,6 +209,18 @@ func (e *Engine) remotePath(ctx context.Context, f *v1.FileInfo) (string, error)
 }
 
 func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
+	// The state may still give `to` to another item that has since been deleted or moved on the server:
+	// settle that one first. placing stops a swap (A to B's path, B to A's) from recursing forever.
+	if other, ok, err := e.db.Get(to); err != nil {
+		return err
+	} else if mover, _, _ := e.db.Get(from); ok && other.FileID != mover.FileID && !e.placing[other.FileID] {
+		e.placing[mover.FileID] = true
+		err := e.recheck(ctx, other.FileID)
+		delete(e.placing, mover.FileID)
+		if err != nil {
+			return err
+		}
+	}
 	if st, err := e.fs.Stat(e.abs(to)); err == nil && st.IsDir() { // a folder already lives at the destination
 		if _, ok, err := e.db.Get(to); err != nil {
 			return err
@@ -522,10 +537,45 @@ func (e *Engine) merkleResync(ctx context.Context) error {
 		if c.Kind == merkle.Removed {
 			continue
 		}
+		if err := e.placeAncestors(ctx, l, c.Path); err != nil {
+			return err
+		}
 		id := l.ids[c.Path]
 		info, err := e.api.Stat(ctx, id)
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := e.applyOne(ctx, id, info, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// placeAncestors applies, top-down, the server's placement of each folder above server path p whose id the
+// state database has at another path: a folder moved on the server must move locally before anything inside
+// it is placed by its parent's id.
+func (e *Engine) placeAncestors(ctx context.Context, l *treeLister, p string) error {
+	var chain []string
+	for a := parent(p); a != ""; a = parent(a) {
+		chain = append(chain, a)
+	}
+	slices.Reverse(chain)
+	for _, a := range chain {
+		id := l.ids[a]
+		ent, ok, err := e.db.ByFileID(id)
+		if err != nil {
+			return err
+		}
+		if !ok || ent.Path == a {
+			continue
+		}
+		info, err := e.api.Stat(ctx, id)
+		if connect.CodeOf(err) == connect.CodeNotFound {
+			return nil
 		}
 		if err != nil {
 			return err

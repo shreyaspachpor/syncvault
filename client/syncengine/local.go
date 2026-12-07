@@ -6,12 +6,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/shreyaspachpor/syncvault/pkg/names"
 	"io"
 	"io/fs"
 	"path"
 	"sync"
 	"time"
+
+	"github.com/shreyaspachpor/syncvault/pkg/names"
 
 	"connectrpc.com/connect"
 
@@ -238,12 +239,24 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 	f := res.GetFile()
 	stored := localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: f.GetId(), Version: res.GetVersionNo(),
 		Size: size, MtimeNs: mtime, Hash: hash.String(), Chunks: dbChunks(chunks)}
-	if !res.GetConflictedCopy() {
-		e.noteRecent(p, "upload")
-		if err := e.db.Put(stored); err != nil || !replay {
+	if other, ok, err := e.db.ByFileID(f.GetId()); err != nil {
+		return err
+	} else if ok && other.Path != p { // replay: the file has since been moved and synced at its new path
+		if err := e.fs.Remove(e.abs(p)); err != nil && !isNotExist(err) {
 			return err
 		}
-		return e.recheck(ctx, f.GetId())
+		e.noteRecent(other.Path, "move")
+		return nil
+	}
+	if !res.GetConflictedCopy() {
+		e.noteRecent(p, "upload")
+		if err := e.db.Put(stored); err != nil {
+			return err
+		}
+		if replay || !e.placedAt(f, p) { // moved on the server meanwhile, by a change we may already have passed
+			return e.recheck(ctx, f.GetId())
+		}
+		return nil
 	}
 	// The server kept someone else's newer version and stored ours as a conflicted copy next to it.
 	cp := join(parent(p), f.GetName())
@@ -543,4 +556,16 @@ func (e *Engine) recheck(ctx context.Context, id string) error {
 		return err
 	}
 	return e.applyRemote(ctx, id, info, false)
+}
+
+// placedAt reports whether the server's name and folder for f match local path p.
+func (e *Engine) placedAt(f *v1.FileInfo, p string) bool {
+	if f.GetName() != path.Base(p) {
+		return false
+	}
+	if parent(p) == "" {
+		return f.GetParentId() == ""
+	}
+	ent, ok, err := e.db.Get(parent(p))
+	return err == nil && ok && ent.FileID == f.GetParentId()
 }
