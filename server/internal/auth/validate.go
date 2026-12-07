@@ -24,6 +24,9 @@ func unauthenticated(msg string) error {
 
 // Internal logs err with the request context and returns an error that hides it from the caller.
 func Internal(ctx context.Context, log *slog.Logger, err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) { // the client went away (closed tab, reconnect)
+		return connect.NewError(connect.CodeCanceled, err)
+	}
 	log.ErrorContext(ctx, "internal error", "err", err)
 	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 }

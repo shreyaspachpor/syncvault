@@ -1,4 +1,4 @@
-// Package realtime owns the Valkey connection: rate limits now, change fan-out in CP5.
+// Package realtime owns the Valkey connection: rate limits, presence and change fan-out between instances.
 package realtime
 
 import (

@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
@@ -60,7 +61,12 @@ func (s *Service) RestoreVersion(ctx context.Context, req *connect.Request[v1.Re
 				return nil, invalid("folders have no versions")
 			}
 			out := &v1.RestoreVersionResponse{}
+			var seq int64
 			err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
+				// The tree lock first (as CommitUpload does), then the row: same order everywhere, no deadlock.
+				if err := q.LockNamespaceTree(ctx, f.NamespaceID); err != nil {
+					return err
+				}
 				locked, err := q.LockFile(ctx, f.ID)
 				if err != nil {
 					return err
@@ -89,8 +95,10 @@ func (s *Service) RestoreVersion(ctx context.Context, req *connect.Request[v1.Re
 				if err := q.AddVersionRefs(ctx, db.AddVersionRefsParams{VersionID: vid, NamespaceID: f.NamespaceID}); err != nil {
 					return err
 				}
-				// CP5: append a change_log 'update' row in the same transaction.
 				if err := q.SetCurrentVersion(ctx, db.SetCurrentVersionParams{ID: f.ID, VersionNo: next, Size: old.Size}); err != nil {
+					return err
+				}
+				if seq, err = Changes(ctx, q, f.NamespaceID, []pgtype.UUID{f.ID}, "update", next, id.DeviceID); err != nil {
 					return err
 				}
 				fi, err := q.GetFileInfo(ctx, f.ID)
@@ -100,6 +108,7 @@ func (s *Service) RestoreVersion(ctx context.Context, req *connect.Request[v1.Re
 			if err != nil {
 				return nil, err
 			}
+			Publish(ctx, s.log, s.vk, f.NamespaceID, seq)
 			return out, nil
 		})
 	if err != nil {

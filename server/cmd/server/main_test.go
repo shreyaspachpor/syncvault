@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,6 +41,10 @@ var (
 	devc  syncvaultv1connect.DeviceServiceClient
 	filec syncvaultv1connect.FileServiceClient
 	upc   syncvaultv1connect.UploadServiceClient
+	syncc syncvaultv1connect.SyncServiceClient
+	// A second server instance sharing Postgres and Valkey, for cross-instance fan-out. Its heartbeat is long, so
+	// a stream closing there on revocation proves the Valkey event, not the heartbeat's device check.
+	syncB syncvaultv1connect.SyncServiceClient
 )
 
 func TestMain(m *testing.M) { os.Exit(testMain(m)) }
@@ -100,14 +106,28 @@ func testMain(m *testing.M) int {
 	vk = realtime.NewValkey(addr)
 	defer vk.Close()
 
-	h, err := newHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), pool, vk, blob, config.Config{
+	cfg := config.Config{
 		JWTSecret: []byte(strings.Repeat("t", 32)), WebOrigin: "http://localhost:5173", LoginRateLimit: 5,
-	}, nil)
+		WatchHeartbeat: 200 * time.Millisecond,
+	}
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h, err := newHandler(slog.New(slog.NewTextHandler(&logsA, &slog.HandlerOptions{Level: slog.LevelWarn})), pool, vk, blob, cfg, nil)
 	if err != nil {
 		return fail("handler", err)
 	}
 	srv = httptest.NewServer(h)
 	defer srv.Close()
+	vkB := realtime.NewValkey(addr)
+	defer vkB.Close()
+	cfg.WatchHeartbeat = time.Hour
+	hB, err := newHandler(discard, pool, vkB, blob, cfg, nil)
+	if err != nil {
+		return fail("handler B", err)
+	}
+	srvB := httptest.NewServer(hB)
+	defer srvB.Close()
+	syncc = syncvaultv1connect.NewSyncServiceClient(srv.Client(), srv.URL)
+	syncB = syncvaultv1connect.NewSyncServiceClient(srvB.Client(), srvB.URL)
 	authc = syncvaultv1connect.NewAuthServiceClient(srv.Client(), srv.URL)
 	devc = syncvaultv1connect.NewDeviceServiceClient(srv.Client(), srv.URL)
 	filec = syncvaultv1connect.NewFileServiceClient(srv.Client(), srv.URL)
@@ -116,6 +136,26 @@ func testMain(m *testing.M) int {
 }
 
 var seq atomic.Int64
+
+// logsA collects instance A's warnings and errors.
+var logsA lockedBuffer
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
 
 func newEmail() string {
 	return fmt.Sprintf("user%d-%d@Example.com", time.Now().UnixNano(), seq.Add(1))

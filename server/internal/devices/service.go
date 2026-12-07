@@ -15,6 +15,7 @@ import (
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
+	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 )
 
 // Service implements syncvaultv1connect.DeviceServiceHandler. Every RPC requires authentication.
@@ -22,12 +23,13 @@ type Service struct {
 	pool   *pgxpool.Pool
 	q      *db.Queries
 	tokens *auth.Tokens
+	vk     *realtime.Valkey
 	log    *slog.Logger
 }
 
 // NewService returns the DeviceService handler.
-func NewService(pool *pgxpool.Pool, tokens *auth.Tokens, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: db.New(pool), tokens: tokens, log: log}
+func NewService(pool *pgxpool.Pool, tokens *auth.Tokens, vk *realtime.Valkey, log *slog.Logger) *Service {
+	return &Service{pool: pool, q: db.New(pool), tokens: tokens, vk: vk, log: log}
 }
 
 func notFound() error { return connect.NewError(connect.CodeNotFound, errors.New("device not found")) }
@@ -129,6 +131,11 @@ func (s *Service) RevokeDevice(ctx context.Context, req *connect.Request[v1.Revo
 	}
 	if err != nil {
 		return nil, auth.Internal(ctx, s.log, err)
+	}
+	// Close the device's open change streams on every instance. Requests are already refused (each re-checks the
+	// device); if this publish fails a stream stays open until its next heartbeat's device check.
+	if err := s.vk.PublishRevoked(ctx, did.String()); err != nil {
+		s.log.WarnContext(ctx, "publish revocation failed", "err", err)
 	}
 	return connect.NewResponse(&v1.RevokeDeviceResponse{}), nil
 }
