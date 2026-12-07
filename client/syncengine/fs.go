@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -135,16 +136,20 @@ func (m *MemFS) Rename(a, b string) error {
 	if p, ok := m.nodes[path.Dir(b)]; !ok || !p.dir {
 		return &fs.PathError{Op: "rename", Path: b, Err: fs.ErrNotExist}
 	}
+	if strings.HasPrefix(b, a+"/") { // like a real disk: a folder cannot move into itself
+		return &os.LinkError{Op: "rename", Old: a, New: b, Err: errors.New("invalid argument")}
+	}
 	if old, ok := m.nodes[b]; ok && a != b && (old.dir || nd.dir) { // like a real disk: only a file replaces a file
 		return &fs.PathError{Op: "rename", Path: b, Err: fs.ErrExist}
 	}
-	for k, v := range m.nodes { // move the subtree
+	moved := map[string]*memNode{} // collected first: inserting while ranging over a map is nondeterministic
+	for k, v := range m.nodes {
 		if k == a || strings.HasPrefix(k, a+"/") {
+			moved[b+k[len(a):]] = v
 			delete(m.nodes, k)
-			m.nodes[b+k[len(a):]] = v
 		}
 	}
-	m.nodes[b] = nd
+	maps.Copy(m.nodes, moved)
 	return nil
 }
 
