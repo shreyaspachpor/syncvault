@@ -488,6 +488,15 @@ func (w *world) check() error {
 				diffs = append(diffs, "only on server: "+p)
 			}
 		}
+		if len(diffs) > 0 && Debug != nil {
+			all, _ := d.db.All()
+			for _, x := range all {
+				_, _ = fmt.Fprintln(Debug, "STATE", d.name, x.Path, "id="+x.FileID, x.Version, x.IsDir)
+			}
+			for p, it := range srv {
+				_, _ = fmt.Fprintln(Debug, "SERVER", p, "id="+it.ID)
+			}
+		}
 		if len(diffs) > 0 {
 			slices.Sort(diffs)
 			return fmt.Errorf("%s differs from the server: %s", d.name, strings.Join(diffs, "; "))

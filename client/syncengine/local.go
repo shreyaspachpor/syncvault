@@ -77,7 +77,7 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	if exists && !isDir {
 		if tag, ok := e.selfWrites[p]; ok {
 			delete(e.selfWrites, p)
-			if tag == (stamp{st.Size(), st.ModTime().UnixNano()}) {
+			if tag.size == st.Size() && tag.mtime == st.ModTime().UnixNano() && e.clock.Now().Sub(tag.at) < echoWindow {
 				return nil // the watcher's echo of our own download
 			}
 		}
@@ -190,9 +190,10 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 
 	var sid string
 	var missing []*v1.ChunkUpload
+	replay := false // committed before, reply lost: changes since then may already have passed our cursor
 	if u, ok, _ := e.db.GetUpload(p); ok && u.Size == size && u.MtimeNs == mtime {
 		if s, err := e.api.GetUploadSession(ctx, u.SessionID); err == nil && (s.GetStatus() == "open" || s.GetStatus() == "committed") {
-			sid, missing = u.SessionID, s.GetMissing()
+			sid, missing, replay = u.SessionID, s.GetMissing(), s.GetStatus() == "committed"
 			e.log.Debug("resuming upload", "path", p, "missing", len(missing))
 		}
 	}
@@ -239,7 +240,10 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 		Size: size, MtimeNs: mtime, Hash: hash.String(), Chunks: dbChunks(chunks)}
 	if !res.GetConflictedCopy() {
 		e.noteRecent(p, "upload")
-		return e.db.Put(stored)
+		if err := e.db.Put(stored); err != nil || !replay {
+			return err
+		}
+		return e.recheck(ctx, f.GetId())
 	}
 	// The server kept someone else's newer version and stored ours as a conflicted copy next to it.
 	cp := join(parent(p), f.GetName())
@@ -255,6 +259,11 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 	}
 	e.noteRecent(cp, "conflict")
 	e.emit(Event{Kind: ConflictCreated, Path: cp})
+	if replay {
+		if err := e.recheck(ctx, f.GetId()); err != nil {
+			return err
+		}
+	}
 	if !known {
 		return nil // the file that took the name arrives through the change log
 	}
@@ -467,8 +476,8 @@ func (e *Engine) moveFile(ctx context.Context, p string, st fs.FileInfo, hash st
 	return true, e.db.Put(from)
 }
 
-// moveFolder turns a new folder holding every child of a synced folder missing from disk into a Move. Its
-// children are then queued, so edits made along with the move still sync.
+// moveFolder turns a new folder holding every child of a synced folder missing from disk into a Move. Everything
+// under it is then queued, so edits and deletes made along with the move still sync.
 func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
 	cands, err := e.missing(true, "")
 	if err != nil {
@@ -495,11 +504,7 @@ func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
 		if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
 			return false, err
 		}
-		e.mu.Lock()
-		for _, k := range kids {
-			e.enqueueLocked(join(p, path.Base(k.Path)))
-		}
-		e.mu.Unlock()
+		e.enqueueTree(p)
 		return true, nil
 	}
 	return false, nil
@@ -526,4 +531,16 @@ func (e *Engine) moveAside(p string) error {
 		return errMovedAside
 	}
 	return fmt.Errorf("no free conflicted-copy name for %s", p)
+}
+
+// recheck applies file id's current server state, for when the change log may have passed it by.
+func (e *Engine) recheck(ctx context.Context, id string) error {
+	info, err := e.api.Stat(ctx, id)
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return e.applyRemote(ctx, id, nil, true)
+	}
+	if err != nil {
+		return err
+	}
+	return e.applyRemote(ctx, id, info, false)
 }
