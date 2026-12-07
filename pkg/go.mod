@@ -6,6 +6,7 @@ require (
 	connectrpc.com/connect v1.21.1
 	github.com/klauspost/compress v1.20.5
 	github.com/zeebo/blake3 v0.2.4
+	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
 )
 
