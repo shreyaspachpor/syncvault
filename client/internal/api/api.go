@@ -126,6 +126,12 @@ func (c *Client) Delete(ctx context.Context, fileID string) error {
 	return err
 }
 
+// Move renames or moves a file or folder within its namespace.
+func (c *Client) Move(ctx context.Context, fileID, newParentID, newName string) (*v1.FileInfo, error) {
+	res, err := call(ctx, c.files.Move, &v1.MoveRequest{FileId: fileID, NewParentId: newParentID, NewName: newName})
+	return res.GetFile(), err
+}
+
 // GetDownloadPlan returns a file's chunks with presigned GET URLs.
 func (c *Client) GetDownloadPlan(ctx context.Context, fileID string) (*v1.GetDownloadPlanResponse, error) {
 	return call(ctx, c.files.GetDownloadPlan, &v1.GetDownloadPlanRequest{FileId: fileID})

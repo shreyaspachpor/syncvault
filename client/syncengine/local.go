@@ -14,8 +14,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/shreyaspachpor/syncvault/client/internal/localdb"
 	"github.com/shreyaspachpor/syncvault/client/internal/scanner"
+	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
@@ -85,6 +85,14 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	if err != nil {
 		return err
 	}
+	if !known || exists { // not (or no longer) a delete to hold
+		e.mu.Lock()
+		delete(e.pendingDel, p)
+		e.mu.Unlock()
+	}
+	if known && !exists && e.holdDelete(p) {
+		return nil // maybe the first half of a move; decided when the create shows up or the window ends
+	}
 	if known && (!exists || ent.IsDir != isDir) { // deleted, or replaced by the other type
 		if err := e.api.Delete(ctx, ent.FileID); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 			return err
@@ -102,6 +110,9 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	case isDir:
 		if known {
 			return nil
+		}
+		if moved, err := e.moveFolder(ctx, p); moved || err != nil {
+			return err
 		}
 		if _, err := e.ensureFolder(ctx, p); err != nil {
 			return err
@@ -169,6 +180,11 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 	if known && ent.Hash == hash.String() { // touched, not changed
 		ent.Size, ent.MtimeNs = size, mtime
 		return e.db.Put(ent)
+	}
+	if !known {
+		if moved, err := e.moveFile(ctx, p, st, hash.String()); moved || err != nil {
+			return err
+		}
 	}
 
 	var sid string
@@ -372,4 +388,115 @@ func (e *Engine) retry(ctx context.Context, fn func() error) error {
 		}
 		delay *= 2
 	}
+}
+
+// holdDelete reports whether the local delete of p should wait: for MoveWindow after it is first seen, in
+// case p was renamed or moved and its new path has not been handled yet.
+func (e *Engine) holdDelete(p string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, ok := e.pendingDel[p]
+	if !ok {
+		e.pendingDel[p] = e.clock.Now().Add(MoveWindow)
+		return true
+	}
+	if e.clock.Now().Before(t) {
+		return true
+	}
+	delete(e.pendingDel, p)
+	return false
+}
+
+// missing lists synced entries whose path is gone from disk (the old halves of possible moves), by path.
+// shortcut: reads the whole state table per new path; index by hash if large trees make it slow.
+func (e *Engine) missing(dir bool, hash string) ([]localdb.Entry, error) {
+	all, err := e.db.All()
+	if err != nil {
+		return nil, err
+	}
+	var out []localdb.Entry
+	for _, x := range all {
+		if x.IsDir != dir || (!dir && x.Hash != hash) {
+			continue
+		}
+		if _, err := e.fs.Stat(e.abs(x.Path)); isNotExist(err) {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
+// moveTo sends Move for the synced entry from, now at p on disk, and updates the state to match.
+func (e *Engine) moveTo(ctx context.Context, from localdb.Entry, p string) (bool, error) {
+	parentID, err := e.ensureFolder(ctx, parent(p))
+	if err != nil {
+		return false, err
+	}
+	if _, err := e.api.Move(ctx, from.FileID, parentID, path.Base(p)); err != nil {
+		switch connect.CodeOf(err) {
+		case connect.CodeNotFound, connect.CodeAlreadyExists, connect.CodeInvalidArgument:
+			return false, nil // gone or blocked on the server: sync the new path as new, the old as deleted
+		}
+		return false, err
+	}
+	if err := e.db.MoveTree(from.Path, p); err != nil {
+		return false, err
+	}
+	e.mu.Lock()
+	delete(e.pendingDel, from.Path)
+	e.mu.Unlock()
+	e.noteRecent(p, "move")
+	return true, nil
+}
+
+// moveFile turns a new file with the content of a synced file missing from disk into a Move.
+func (e *Engine) moveFile(ctx context.Context, p string, st fs.FileInfo, hash string) (bool, error) {
+	cands, err := e.missing(false, hash)
+	if err != nil || len(cands) == 0 {
+		return false, err
+	}
+	from := cands[0]
+	if ok, err := e.moveTo(ctx, from, p); !ok || err != nil {
+		return false, err
+	}
+	from.Path, from.Size, from.MtimeNs = p, st.Size(), st.ModTime().UnixNano()
+	return true, e.db.Put(from)
+}
+
+// moveFolder turns a new folder holding every child of a synced folder missing from disk into a Move. Its
+// children are then queued, so edits made along with the move still sync.
+func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
+	cands, err := e.missing(true, "")
+	if err != nil {
+		return false, err
+	}
+	for _, c := range cands {
+		kids, err := e.db.Children(c.Path)
+		if err != nil {
+			return false, err
+		}
+		if len(kids) == 0 && path.Base(c.Path) != path.Base(p) {
+			continue // an empty folder matches only by name
+		}
+		all := true
+		for _, k := range kids {
+			if _, err := e.fs.Stat(e.abs(join(p, path.Base(k.Path)))); err != nil {
+				all = false
+				break
+			}
+		}
+		if !all {
+			continue
+		}
+		if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
+			return false, err
+		}
+		e.mu.Lock()
+		for _, k := range kids {
+			e.enqueueLocked(join(p, path.Base(k.Path)))
+		}
+		e.mu.Unlock()
+		return true, nil
+	}
+	return false, nil
 }
