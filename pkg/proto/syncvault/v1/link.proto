@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// LinkService manages public links. The token is returned once, at creation; only its hash is stored.
+// Links are opened at GET /s/{token} (plain HTTP).
+service LinkService {
+  rpc CreateLink(CreateLinkRequest) returns (CreateLinkResponse);
+  rpc ListLinks(ListLinksRequest) returns (ListLinksResponse);
+  rpc RevokeLink(RevokeLinkRequest) returns (RevokeLinkResponse);
+}
+
+message Link {
+  string id = 1;
+  string file_id = 2;
+  string file_name = 3;
+  bool is_dir = 4;
+  bool has_password = 5;
+  // Unset means no expiry.
+  google.protobuf.Timestamp expires_at = 6;
+  // 0 means unlimited.
+  int64 max_downloads = 7;
+  int64 download_count = 8;
+  google.protobuf.Timestamp created_at = 9;
+  bool revoked = 10;
+}
+
+message CreateLinkRequest {
+  string file_id = 1;
+  // Empty means no password.
+  string password = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  int64 max_downloads = 4;
+  string idempotency_key = 5;
+}
+
+message CreateLinkResponse {
+  Link link = 1;
+  // Shown once: the full URL path "/s/<token>".
+  string url_path = 2;
+}
+
+message ListLinksRequest {
+  // Optional: only links for this file.
+  string file_id = 1;
+}
+
+message ListLinksResponse {
+  repeated Link links = 1;
+}
+
+message RevokeLinkRequest {
+  string link_id = 1;
+}
+
+message RevokeLinkResponse {}
