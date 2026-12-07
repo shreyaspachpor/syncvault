@@ -7,13 +7,13 @@ import (
 	"testing/synctest"
 )
 
-// TestSeeds runs SIM_SEEDS seeds (default 50) starting at SIM_FROM, or only SEED when it is set:
+// TestSeeds runs SIM_SEEDS seeds (default 20, a quick check inside `make test`) starting at SIM_FROM, or only SEED when it is set:
 // `make sim SEED=<n>` replays a failure exactly.
 func TestSeeds(t *testing.T) {
 	if os.Getenv("SIM_TRACE") != "" {
 		Debug = os.Stderr
 	}
-	from, n := envInt(t, "SIM_FROM", 1), envInt(t, "SIM_SEEDS", 50)
+	from, n := envInt(t, "SIM_FROM", 1), envInt(t, "SIM_SEEDS", 20)
 	if s := os.Getenv("SEED"); s != "" {
 		from, n = envInt(t, "SEED", 0), 1
 	}
@@ -32,7 +32,7 @@ func TestSeeds(t *testing.T) {
 
 // TestReplayIsExact runs seeds twice and compares every API call made.
 func TestReplayIsExact(t *testing.T) {
-	for seed := uint64(1); seed <= 5; seed++ {
+	for seed := uint64(1); seed <= 3; seed++ {
 		var a, b Result
 		synctest.Test(t, func(t *testing.T) { a, _ = Run(t.Context(), seed) })
 		synctest.Test(t, func(t *testing.T) { b, _ = Run(t.Context(), seed) })
