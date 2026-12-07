@@ -28,6 +28,10 @@ var (
 	decoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(chunker.MaxSize))
 )
 
+// The encoder sets up its internal pool on first use; do that now, outside any testing/synctest bubble,
+// so the simulator's bubbles can share it.
+func init() { encoder.EncodeAll(nil, nil) }
+
 // Encode returns the bytes to store for chunk and their encoding: zstd when it is
 // at least 5% smaller, otherwise chunk itself, unchanged, as raw.
 func Encode(chunk []byte) (out []byte, enc string) {

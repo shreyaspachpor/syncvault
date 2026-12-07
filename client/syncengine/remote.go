@@ -159,7 +159,7 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 		return nil
 	}
 	if known && ent.Path != p {
-		if err := e.moveLocal(ent.Path, p); err != nil {
+		if err := e.moveLocal(ctx, ent.Path, p); err != nil {
 			return err
 		}
 		ent.Path = p
@@ -205,7 +205,20 @@ func (e *Engine) remotePath(ctx context.Context, f *v1.FileInfo) (string, error)
 	return "", fmt.Errorf("cannot place %s: its folder is not synced", f.GetName())
 }
 
-func (e *Engine) moveLocal(from, to string) error {
+func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
+	if st, err := e.fs.Stat(e.abs(to)); err == nil && !st.IsDir() { // something already lives at the destination
+		ent, ok, err := e.db.Get(to)
+		if err != nil {
+			return err
+		}
+		if !ok || !e.unmodified(ent) { // local work the server has not seen: never overwrite it
+			if err := e.keepConflictedCopy(ctx, to); err != nil {
+				return err
+			}
+		} else if err := e.db.DeleteTree(to); err != nil { // a synced copy of a file moving away too
+			return err
+		}
+	}
 	if err := e.fs.MkdirAll(e.abs(parent(to))); err != nil {
 		return err
 	}

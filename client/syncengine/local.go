@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/shreyaspachpor/syncvault/pkg/names"
 	"io"
 	"io/fs"
 	"path"
@@ -328,6 +329,9 @@ func (e *Engine) ensureFolder(ctx context.Context, p string) (string, error) {
 				f, err = x, nil
 			}
 		}
+		if err != nil { // the name is taken by a file, or by a folder differing only in case
+			return "", e.moveAside(p)
+		}
 	}
 	if err != nil {
 		return "", err
@@ -499,4 +503,27 @@ func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// errMovedAside ends handling of a path whose folder was renamed locally; the new path is queued instead.
+var errMovedAside = errors.New("folder renamed to a conflicted copy")
+
+// moveAside renames the unsynced local folder p, whose name the server already has for something else
+// (as on a case-sensitive disk holding both "B" and "b"), to a conflicted-copy name and queues it.
+func (e *Engine) moveAside(p string) error {
+	now := e.clock.Now()
+	for n := 1; n <= 20; n++ {
+		cp := join(parent(p), names.Conflict(path.Base(p), e.cfg.DeviceName, now, n))
+		if _, err := e.fs.Stat(e.abs(cp)); !isNotExist(err) {
+			continue
+		}
+		if err := e.fs.Rename(e.abs(p), e.abs(cp)); err != nil {
+			return err
+		}
+		e.noteRecent(cp, "conflict")
+		e.emit(Event{Kind: ConflictCreated, Path: cp})
+		e.NotifyLocal(cp)
+		return errMovedAside
+	}
+	return fmt.Errorf("no free conflicted-copy name for %s", p)
 }
