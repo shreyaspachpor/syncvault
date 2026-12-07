@@ -15,7 +15,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
-	"github.com/shreyaspachpor/syncvault/client/internal/localdb"
+	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"

@@ -16,8 +16,8 @@ import (
 
 	ctl "github.com/shreyaspachpor/syncvault/client/internal/control"
 	"github.com/shreyaspachpor/syncvault/client/internal/logging"
-	"github.com/shreyaspachpor/syncvault/client/internal/syncengine"
 	"github.com/shreyaspachpor/syncvault/client/internal/tray"
+	"github.com/shreyaspachpor/syncvault/client/syncengine"
 )
 
 // statusView is what `syncvault status` and the tray show; it is the control API's JSON.

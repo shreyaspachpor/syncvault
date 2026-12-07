@@ -29,8 +29,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
-	"github.com/shreyaspachpor/syncvault/client/internal/localdb"
-	"github.com/shreyaspachpor/syncvault/client/internal/syncengine"
+	"github.com/shreyaspachpor/syncvault/client/localdb"
+	"github.com/shreyaspachpor/syncvault/client/syncengine"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
 )
