@@ -207,11 +207,13 @@ function uploadOne(
   file: File,
   parentId: string,
   target?: VersionTarget,
+  namespaceId = '',
 ) {
   return runJob(job, async (signal, setSession) => {
     const chunks = await hashInWorker(file, signal)
     const start = await uploads.startUpload(
       {
+        namespaceId,
         parentId,
         name: file.name,
         ...target,
@@ -248,15 +250,16 @@ function uploadOne(
   })
 }
 
-/** Uploads files one after another into parentId ('' = root of the caller's namespace), or as a new version of target. */
+/** Uploads files one after another into parentId ('' = root of namespaceId, '' = the caller's own), or as a new version of target. */
 export async function startUploads(
   files: File[],
   parentId: string,
   target?: VersionTarget,
+  namespaceId = '',
 ) {
   const added = files.map((f) => ({ job: addJob(f), file: f }))
   for (const { job, file } of added) {
-    await uploadOne(job, file, parentId, target)
+    await uploadOne(job, file, parentId, target, namespaceId)
     queryClient.invalidateQueries({ queryKey: ['versions'] })
   }
 }
