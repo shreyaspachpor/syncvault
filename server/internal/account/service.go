@@ -74,7 +74,7 @@ func (s *Service) DeleteAccount(ctx context.Context, req *connect.Request[v1.Del
 		return nil, files.Fail(ctx, s.log, err)
 	}
 	seqs := map[pgtype.UUID]int64{}
-	var devices []pgtype.UUID
+	var devices, members []pgtype.UUID
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		mounts, err := q.ForeignMountsOf(ctx, id.UserID)
 		if err != nil {
@@ -100,6 +100,9 @@ func (s *Service) DeleteAccount(ctx context.Context, req *connect.Request[v1.Del
 		if devices, err = q.ListUserDevices(ctx, id.UserID); err != nil {
 			return err
 		}
+		if members, err = q.MembersOfOwnedShares(ctx, id.UserID); err != nil {
+			return err
+		}
 		if err := q.ClearRootNamespace(ctx, id.UserID); err != nil {
 			return err
 		}
@@ -113,6 +116,11 @@ func (s *Service) DeleteAccount(ctx context.Context, req *connect.Request[v1.Del
 	}
 	for ns, seq := range seqs {
 		files.Publish(ctx, s.log, s.vk, ns, seq)
+	}
+	for _, u := range members { // their streams stop watching the deleted shares
+		if err := s.vk.PublishMemberships(ctx, u.String()); err != nil {
+			s.log.WarnContext(ctx, "publish memberships failed", "err", err)
+		}
 	}
 	for _, d := range devices { // closes the user's open WatchChanges streams
 		if err := s.vk.PublishRevoked(ctx, d.String()); err != nil {
