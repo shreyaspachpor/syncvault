@@ -354,6 +354,14 @@ func (e *Engine) ensureFolder(ctx context.Context, p string) (string, error) {
 		if err != nil { // the name is taken by a file, or by a folder differing only in case
 			return "", e.moveAside(p)
 		}
+		if known, ok, kerr := e.db.ByFileID(f.GetId()); kerr != nil {
+			return "", kerr
+		} else if ok && known.Path != p { // our synced folder, renamed on the server: apply that rename first
+			if err := e.applyRemote(ctx, f.GetId(), f, false); err != nil {
+				return "", err
+			}
+			return "", errMovedAside // p's contents were moved aside or merged; the queue looks again
+		}
 	}
 	if err != nil {
 		return "", err

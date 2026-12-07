@@ -235,7 +235,7 @@ func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
 			return err
 		}
 		if !ok || !e.unmodified(ent) { // local work the server has not seen: never overwrite it
-			if err := e.keepConflictedCopy(ctx, to); err != nil {
+			if err := e.keepConflictedCopy(ctx, to, false); err != nil {
 				return err
 			}
 		} else if err := e.db.DeleteTree(to); err != nil { // a synced copy of a file moving away too
@@ -374,7 +374,7 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 			return e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: id, Version: plan.GetVersionNo(),
 				Size: st.Size(), MtimeNs: st.ModTime().UnixNano(), Hash: h.String(), Chunks: planChunks(plan)})
 		}
-		if err := e.keepConflictedCopy(ctx, p); err != nil {
+		if err := e.keepConflictedCopy(ctx, p, true); err != nil {
 			return err
 		}
 	}
@@ -476,7 +476,7 @@ func (e *Engine) fetch(ctx context.Context, plan *v1.GetDownloadPlanResponse, tm
 }
 
 // keepConflictedCopy renames the locally edited p to a conflicted-copy name and uploads it.
-func (e *Engine) keepConflictedCopy(ctx context.Context, p string) error {
+func (e *Engine) keepConflictedCopy(ctx context.Context, p string, inline bool) error {
 	now := e.clock.Now()
 	var cp string
 	for n := 1; ; n++ {
@@ -490,7 +490,9 @@ func (e *Engine) keepConflictedCopy(ctx context.Context, p string) error {
 	}
 	e.noteRecent(cp, "conflict")
 	e.emit(Event{Kind: ConflictCreated, Path: cp})
-	if err := e.handleLocal(ctx, cp); err != nil {
+	// During a local move it is only queued: handling it now could match it (move detection) to the very
+	// file being moved before the state says where that file is.
+	if !inline || e.handleLocal(ctx, cp) != nil {
 		e.NotifyLocal(cp) // retried from the queue
 	}
 	return nil
