@@ -141,6 +141,7 @@ type Engine struct {
 	failures     int
 	blockedUntil time.Time
 	pendingDel   map[string]time.Time // locally deleted paths held back for MoveWindow, by deadline
+	placing      map[string]bool      // file ids moveLocal is settling (Step goroutine only)
 	nextScan     time.Time
 	nextMerkle   time.Time
 	nextPoll     time.Time
@@ -171,7 +172,7 @@ func New(cfg Config, deps Deps) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, fs: deps.FS, clock: deps.Clock, api: deps.API, db: deps.Store, log: deps.Logger,
 		signal: make(chan struct{}, 1), events: make(chan Event, 64),
-		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, queued: map[string]bool{},
+		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, placing: map[string]bool{}, queued: map[string]bool{},
 		needScan: true, needResync: true, remoteDirty: true,
 	}
 	if e.fs == nil {
