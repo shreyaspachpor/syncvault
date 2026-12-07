@@ -206,7 +206,15 @@ func (e *Engine) remotePath(ctx context.Context, f *v1.FileInfo) (string, error)
 }
 
 func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
-	if st, err := e.fs.Stat(e.abs(to)); err == nil && !st.IsDir() { // something already lives at the destination
+	if st, err := e.fs.Stat(e.abs(to)); err == nil && st.IsDir() { // a folder already lives at the destination
+		if _, ok, err := e.db.Get(to); err != nil {
+			return err
+		} else if !ok { // made locally, not synced yet: keep it under a conflicted-copy name
+			if err := e.moveAside(to); !errors.Is(err, errMovedAside) {
+				return err
+			}
+		} // else a synced folder that is itself moving away: the rename fails and is retried after that
+	} else if err == nil { // a file already lives at the destination
 		ent, ok, err := e.db.Get(to)
 		if err != nil {
 			return err
@@ -226,7 +234,44 @@ func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
 		return err
 	}
 	e.noteRecent(to, "move")
-	return e.db.MoveTree(from, to)
+	if err := e.db.MoveTree(from, to); err != nil {
+		return err
+	}
+	// Re-check what arrived: unsynced files carried along by a folder move now sit at new paths, and a
+	// source the user already deleted (or moved) locally is now a pending local delete (or move) at to.
+	e.NotifyLocal(to)
+	e.enqueueTree(to)
+	return nil
+}
+
+// enqueueTree queues every path under folder p, on disk and in the state database (nothing if p is a
+// file), so files carried by a move and synced files missing from disk are both looked at again. Synced,
+// unchanged files cost one stat each.
+func (e *Engine) enqueueTree(p string) {
+	var walk func(dir string)
+	walk = func(dir string) {
+		des, err := e.fs.ReadDir(e.abs(dir))
+		if err != nil {
+			return
+		}
+		for _, de := range des {
+			c := join(dir, de.Name())
+			e.NotifyLocal(c)
+			if de.IsDir() {
+				walk(c)
+			}
+		}
+	}
+	walk(p)
+	all, err := e.db.All()
+	if err != nil {
+		return // the next rescan covers it
+	}
+	for _, x := range all {
+		if strings.HasPrefix(x.Path, p+"/") {
+			e.NotifyLocal(x.Path)
+		}
+	}
 }
 
 // unmodified reports whether the file on disk is still the synced version (a missing file counts as unmodified).
@@ -265,7 +310,9 @@ func (e *Engine) removeLocal(ent localdb.Entry) error {
 	for _, x := range append(under, ent) {
 		switch {
 		case x.IsDir:
-			_ = e.fs.Remove(e.abs(x.Path)) // fails while edited files remain inside: they are kept
+			if err := e.fs.Remove(e.abs(x.Path)); err != nil && !isNotExist(err) {
+				e.NotifyLocal(x.Path) // edited files remain inside: the folder is recreated around them
+			}
 		case e.unmodified(x):
 			if err := e.fs.Remove(e.abs(x.Path)); err != nil && !isNotExist(err) {
 				return err
