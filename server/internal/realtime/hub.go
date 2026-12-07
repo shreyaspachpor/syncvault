@@ -14,10 +14,12 @@ import (
 )
 
 // Valkey channels (spec "Valkey keys"): ns:{id}:changed carries the namespace's latest seq;
-// device:{id}:revoked tells every instance to close that device's streams.
-func changedChannel(ns string) string  { return "ns:" + ns + ":changed" }
-func revokedChannel(dev string) string { return "device:" + dev + ":revoked" }
-func presenceKey(dev string) string    { return "presence:device:" + dev }
+// device:{id}:revoked tells every instance to close that device's streams; user:{id}:memberships tells it that
+// the user joined or left a namespace, so their streams re-read what they may watch.
+func changedChannel(ns string) string       { return "ns:" + ns + ":changed" }
+func revokedChannel(dev string) string      { return "device:" + dev + ":revoked" }
+func membershipsChannel(user string) string { return "user:" + user + ":memberships" }
+func presenceKey(dev string) string         { return "presence:device:" + dev }
 
 // MerkleKey is the Valkey hash caching a namespace's folder hashes (see the changes package).
 func MerkleKey(ns string) string { return "merkle:" + ns }
@@ -25,6 +27,7 @@ func MerkleKey(ns string) string { return "merkle:" + ns }
 const (
 	changedPattern = "ns:*:changed"
 	revokedPattern = "device:*:revoked"
+	membersPattern = "user:*:memberships"
 	presenceTTL    = 60 * time.Second
 )
 
@@ -51,6 +54,15 @@ func (v *Valkey) PublishRevoked(ctx context.Context, device string) error {
 		return err
 	}
 	return c.Do(ctx, c.B().Publish().Channel(revokedChannel(device)).Message("1").Build()).Error()
+}
+
+// PublishMemberships tells every server instance that the user's namespace memberships changed.
+func (v *Valkey) PublishMemberships(ctx context.Context, user string) error {
+	c, err := v.Client()
+	if err != nil {
+		return err
+	}
+	return c.Do(ctx, c.B().Publish().Channel(membershipsChannel(user)).Message("1").Build()).Error()
 }
 
 // TouchPresence marks the device online for 60 s.
@@ -82,17 +94,21 @@ func NewHub(vk *Valkey, log *slog.Logger) *Hub {
 
 // Sub is one open stream's view of the hub.
 type Sub struct {
-	device  string
-	nss     map[string]bool
-	notify  chan struct{} // capacity 1: "pending has something"
-	revoked chan struct{}
-	mu      sync.Mutex
-	pending map[string]int64
-	closed  bool
+	device, user string
+	nss          map[string]bool // guarded by the hub's mu
+	notify       chan struct{}   // capacity 1: "pending has something"
+	members      chan struct{}   // capacity 1: "the user's memberships changed"
+	revoked      chan struct{}
+	mu           sync.Mutex
+	pending      map[string]int64
+	closed       bool
 }
 
 // Notify is signalled when Take has something.
 func (s *Sub) Notify() <-chan struct{} { return s.notify }
+
+// Memberships is signalled when the user joined or left a namespace on any instance.
+func (s *Sub) Memberships() <-chan struct{} { return s.members }
 
 // Revoked is closed when the stream's device is revoked on any instance.
 func (s *Sub) Revoked() <-chan struct{} { return s.revoked }
@@ -130,9 +146,9 @@ func (s *Sub) revoke() {
 // Open counts streams open on this instance (exported as a gauge in CP9).
 func (h *Hub) Open() int64 { return h.open.Load() }
 
-// Subscribe registers a stream for device watching nss. It waits until the Valkey subscription is live, so
-// nothing committed after it returns can be missed. Call the returned func when the stream ends.
-func (h *Hub) Subscribe(ctx context.Context, device string, nss []string) (*Sub, func(), error) {
+// Subscribe registers a stream of user's device watching nss. It waits until the Valkey subscription is live,
+// so nothing committed after it returns can be missed. Call the returned func when the stream ends.
+func (h *Hub) Subscribe(ctx context.Context, device, user string, nss []string) (*Sub, func(), error) {
 	h.once.Do(func() { go h.run() })
 	h.mu.Lock()
 	ready := h.ready
@@ -142,13 +158,12 @@ func (h *Hub) Subscribe(ctx context.Context, device string, nss []string) (*Sub,
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	}
-	s := &Sub{device: device, nss: map[string]bool{}, notify: make(chan struct{}, 1), revoked: make(chan struct{}), pending: map[string]int64{}}
-	for _, ns := range nss {
-		s.nss[ns] = true
-	}
+	s := &Sub{device: device, user: user, notify: make(chan struct{}, 1), members: make(chan struct{}, 1),
+		revoked: make(chan struct{}), pending: map[string]int64{}}
 	h.mu.Lock()
 	h.subs[s] = struct{}{}
 	h.mu.Unlock()
+	h.Watch(s, nss)
 	h.open.Add(1)
 	return s, func() {
 		h.mu.Lock()
@@ -156,6 +171,24 @@ func (h *Hub) Subscribe(ctx context.Context, device string, nss []string) (*Sub,
 		h.mu.Unlock()
 		h.open.Add(-1)
 	}, nil
+}
+
+// Watch replaces the namespaces s receives events for; pending events of dropped namespaces are discarded.
+func (h *Hub) Watch(s *Sub, nss []string) {
+	set := make(map[string]bool, len(nss))
+	for _, ns := range nss {
+		set[ns] = true
+	}
+	h.mu.Lock()
+	s.nss = set
+	h.mu.Unlock()
+	s.mu.Lock()
+	for ns := range s.pending {
+		if !set[ns] {
+			delete(s.pending, ns)
+		}
+	}
+	s.mu.Unlock()
 }
 
 func (h *Hub) dispatch(m valkey.PubSubMessage) {
@@ -175,6 +208,15 @@ func (h *Hub) dispatch(m valkey.PubSubMessage) {
 		for s := range h.subs {
 			if s.device == dev {
 				s.revoke()
+			}
+		}
+	} else if user, ok := between(m.Channel, "user:", ":memberships"); ok {
+		for s := range h.subs {
+			if s.user == user {
+				select {
+				case s.members <- struct{}{}:
+				default:
+				}
 			}
 		}
 	}
@@ -220,14 +262,14 @@ func (h *Hub) subscribeOnce() error {
 	wait := dc.SetPubSubHooks(valkey.PubSubHooks{
 		OnMessage: h.dispatch,
 		OnSubscription: func(s valkey.PubSubSubscription) {
-			if s.Kind == "psubscribe" && confirmed.Add(1) == 2 {
+			if s.Kind == "psubscribe" && confirmed.Add(1) == 3 {
 				h.mu.Lock()
 				close(h.ready)
 				h.mu.Unlock()
 			}
 		},
 	})
-	if err := dc.Do(context.Background(), dc.B().Psubscribe().Pattern(changedPattern, revokedPattern).Build()).Error(); err != nil {
+	if err := dc.Do(context.Background(), dc.B().Psubscribe().Pattern(changedPattern, revokedPattern, membersPattern).Build()).Error(); err != nil {
 		return err
 	}
 	return <-wait

@@ -37,3 +37,8 @@ DELETE FROM users WHERE id = $1;
 -- name: GetQuota :one
 -- The used and quota bytes of the namespace's owner.
 SELECT u.used_bytes, u.quota_bytes FROM users u JOIN namespaces n ON n.owner_id = u.id WHERE n.id = $1;
+
+-- name: MembersOfOwnedShares :many
+-- Other users who belong to a namespace the user owns: they lose it when the account is deleted.
+SELECT DISTINCT m.user_id FROM namespace_members m JOIN namespaces n ON n.id = m.namespace_id
+WHERE n.owner_id = sqlc.arg(user_id) AND m.user_id <> sqlc.arg(user_id);

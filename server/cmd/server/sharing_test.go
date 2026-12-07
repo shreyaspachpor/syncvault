@@ -689,3 +689,49 @@ func TestAccountProfileAndDeletion(t *testing.T) {
 		t.Fatal("namespaces left behind")
 	}
 }
+
+// Streams that watch all of a user's namespaces follow membership changes made on any instance.
+func TestWatchFollowsMembershipChanges(t *testing.T) {
+	owner, member := newAccount(t), newAccount(t)
+	ownerStream := watch(t, syncc, owner.tok)   // instance A
+	memberStream := watch(t, syncB, member.tok) // instance B
+	is := func(ns string) func(*v1.WatchChangesResponse) bool {
+		return func(m *v1.WatchChangesResponse) bool { return m.GetNamespaceId() == ns }
+	}
+	waitFor(t, ownerStream, 5*time.Second, is(owner.root))
+	waitFor(t, memberStream, 5*time.Second, is(member.root))
+
+	dir, _ := mkdir(t, owner.tok, "", "Live")
+	res, err := shareFolder(t, owner.tok, dir.GetId(), &v1.Invite{Email: member.email, Role: "editor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns := res.GetNamespaceId()
+	// Both streams start watching the new namespace and get its current seq to catch up from.
+	first := waitFor(t, ownerStream, 5*time.Second, is(ns)).GetSeq()
+	waitFor(t, memberStream, 5*time.Second, is(ns))
+
+	doUpload(t, member.tok, upload{ns: ns, name: "pushed.txt"}, []byte("live"))
+	waitFor(t, ownerStream, 5*time.Second, func(m *v1.WatchChangesResponse) bool {
+		return m.GetNamespaceId() == ns && m.GetSeq() > first
+	})
+	waitFor(t, memberStream, 5*time.Second, func(m *v1.WatchChangesResponse) bool {
+		return m.GetNamespaceId() == ns && m.GetSeq() > first
+	})
+
+	// After leaving, the member's stream no longer gets the share's events: a commit there is published
+	// before one in the member's root, so it would arrive first.
+	if _, err := sharec.LeaveShare(t.Context(), bearer(&v1.LeaveShareRequest{NamespaceId: ns}, member.tok)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, memberStream, 5*time.Second, is(member.root)) // the mount's delete in their root
+	time.Sleep(500 * time.Millisecond)                       // the stream re-reads its namespaces asynchronously
+	doUpload(t, owner.tok, upload{ns: ns, name: "after.txt"}, []byte("private again"))
+	doUpload(t, member.tok, upload{name: "mine.txt"}, []byte("own"))
+	waitFor(t, memberStream, 5*time.Second, func(m *v1.WatchChangesResponse) bool {
+		if m.GetNamespaceId() == ns {
+			t.Fatal("a member who left still receives the share's events")
+		}
+		return m.GetNamespaceId() == member.root
+	})
+}

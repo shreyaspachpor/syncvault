@@ -76,6 +76,16 @@ func (s *Service) publish(ctx context.Context, c changes) {
 	}
 }
 
+// membershipsChanged tells the users' open WatchChanges streams, on every instance, to re-read their
+// namespaces. A failure only delays them until they reconnect, so it is logged.
+func (s *Service) membershipsChanged(ctx context.Context, users ...pgtype.UUID) {
+	for _, u := range users {
+		if err := s.vk.PublishMemberships(ctx, u.String()); err != nil {
+			s.log.WarnContext(ctx, "publish memberships failed", "err", err)
+		}
+	}
+}
+
 type invitee struct {
 	id, root pgtype.UUID
 	role     string
@@ -182,11 +192,20 @@ func (s *Service) share(ctx context.Context, id auth.Identity, m *v1.ShareFolder
 		}
 	}
 	s.publish(ctx, c)
+	s.membershipsChanged(ctx, append(users(invites), id.UserID)...)
 	members, err := s.members(ctx, ns)
 	if err != nil {
 		return nil, err
 	}
 	return &v1.ShareFolderResponse{NamespaceId: ns.String(), Members: members}, nil
+}
+
+func users(in []invitee) []pgtype.UUID {
+	out := make([]pgtype.UUID, len(in))
+	for i, v := range in {
+		out[i] = v.id
+	}
+	return out
 }
 
 func roots(in []invitee) []pgtype.UUID {
@@ -532,6 +551,7 @@ func (s *Service) remove(ctx context.Context, ns, user, device pgtype.UUID) erro
 	})
 	if err == nil {
 		s.publish(ctx, c)
+		s.membershipsChanged(ctx, user)
 	}
 	return err
 }

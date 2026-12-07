@@ -154,6 +154,32 @@ func (q *Queries) ListUserDevices(ctx context.Context, userID pgtype.UUID) ([]pg
 	return items, nil
 }
 
+const membersOfOwnedShares = `-- name: MembersOfOwnedShares :many
+SELECT DISTINCT m.user_id FROM namespace_members m JOIN namespaces n ON n.id = m.namespace_id
+WHERE n.owner_id = $1 AND m.user_id <> $1
+`
+
+// Other users who belong to a namespace the user owns: they lose it when the account is deleted.
+func (q *Queries) MembersOfOwnedShares(ctx context.Context, userID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, membersOfOwnedShares, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var user_id pgtype.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setDisplayName = `-- name: SetDisplayName :exec
 UPDATE users SET display_name = $1 WHERE id = $2
 `

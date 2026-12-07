@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -133,38 +134,57 @@ func (s *Service) watch(ctx context.Context, m *v1.WatchChangesRequest, stream *
 	if err != nil {
 		return err
 	}
-	var nss []pgtype.UUID
-	if len(m.GetNamespaceIds()) == 0 {
-		if nss, err = s.q.MemberNamespaces(ctx, id.UserID); err != nil {
-			return err
-		}
-	}
+	var explicit []pgtype.UUID // nil: every namespace the user belongs to, now and as that changes
 	for _, raw := range m.GetNamespaceIds() {
 		a, err := namespaces.Resolve(ctx, s.q, id.UserID, raw)
 		if err != nil {
 			return err
 		}
-		nss = append(nss, a.NamespaceID)
-	}
-	names := make([]string, len(nss))
-	for i, ns := range nss {
-		names[i] = ns.String()
+		explicit = append(explicit, a.NamespaceID)
 	}
 	device := id.DeviceID.String()
-	sub, done, err := s.hub.Subscribe(ctx, device, names)
+	// Subscribed before memberships are read, so a membership change in between is still signalled.
+	sub, done, err := s.hub.Subscribe(ctx, device, id.UserID.String(), nil)
 	if err != nil {
 		return err
 	}
 	defer done()
 	s.touch(ctx, device)
-	for i, ns := range nss { // after subscribing, so nothing between this read and the first event is lost
-		seq, err := s.q.CurrentSeq(ctx, ns)
+	watched := map[pgtype.UUID]bool{}
+	// rewatch re-reads what the stream may watch and sends the current seq of each newly watched namespace
+	// (after updating the hub, so nothing between that read and the next event is lost).
+	rewatch := func() error {
+		nss, err := s.q.MemberNamespaces(ctx, id.UserID)
 		if err != nil {
 			return err
 		}
-		if err := stream.Send(&v1.WatchChangesResponse{NamespaceId: names[i], Seq: seq}); err != nil {
-			return err
+		if explicit != nil {
+			nss = slices.DeleteFunc(nss, func(ns pgtype.UUID) bool { return !slices.Contains(explicit, ns) })
 		}
+		names := make([]string, len(nss))
+		for i, ns := range nss {
+			names[i] = ns.String()
+		}
+		s.hub.Watch(sub, names)
+		now := map[pgtype.UUID]bool{}
+		for i, ns := range nss {
+			now[ns] = true
+			if watched[ns] {
+				continue
+			}
+			seq, err := s.q.CurrentSeq(ctx, ns)
+			if err != nil {
+				return err
+			}
+			if err := stream.Send(&v1.WatchChangesResponse{NamespaceId: names[i], Seq: seq}); err != nil {
+				return err
+			}
+		}
+		watched = now
+		return nil
+	}
+	if err := rewatch(); err != nil {
+		return err
 	}
 	tick := time.NewTicker(s.Heartbeat)
 	defer tick.Stop()
@@ -174,6 +194,10 @@ func (s *Service) watch(ctx context.Context, m *v1.WatchChangesRequest, stream *
 			return nil
 		case <-sub.Revoked():
 			return connect.NewError(connect.CodeUnauthenticated, errors.New("device revoked"))
+		case <-sub.Memberships():
+			if err := rewatch(); err != nil {
+				return err
+			}
 		case <-sub.Notify():
 			for ns, seq := range sub.Take() {
 				if err := stream.Send(&v1.WatchChangesResponse{NamespaceId: ns, Seq: seq}); err != nil {
