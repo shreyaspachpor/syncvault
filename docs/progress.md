@@ -226,6 +226,9 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - A self-write tag that never got its watcher echo made a later identical file invisible to the engine.
 - Case-only folder clashes (`B` and `b` on a case-sensitive disk) retried forever; the local folder now moves aside as a conflicted copy.
 - The Merkle resync placed files through a parent folder's stale local path after a server-side folder move.
+- A folder renamed on the server only in case (`b` → `B`) was adopted by name when the device had its own unsynced `B`, leaving one folder at two local paths; the server's rename is now applied first and the local folder kept as a conflicted copy.
+- A conflicted copy made while applying a remote move could be matched, by move detection, to the very file being moved.
+- The simulator's in-memory disk renamed subtrees in map order and let a folder move into itself, so a seed did not always replay the same way; it now behaves like a real disk (and has a unit test).
 - `pkg/compress` created its zstd pool lazily, which broke under `testing/synctest`; it now warms up at init.
 
 **Decisions for your review** (made autonomously)
