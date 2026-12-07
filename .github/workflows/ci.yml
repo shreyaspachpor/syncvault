@@ -147,6 +147,29 @@ jobs:
         if: github.event_name == 'pull_request'
         run: web/node_modules/.bin/buf breaking --against '.git#branch=origin/${{ github.base_ref }}'
 
+  client:
+    # Native builds: the macOS tray needs cgo, so the cross-compiled darwin binaries above are headless-only.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - name: Test the client
+        run: go test ./client/...
+      - name: Build the client with the tray
+        env:
+          CGO_ENABLED: "1"
+        run: go build -o bin/ ./client/cmd/syncvault
+
   wasm:
     runs-on: ubuntu-latest
     env:
