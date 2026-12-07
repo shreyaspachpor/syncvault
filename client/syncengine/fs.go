@@ -135,6 +135,9 @@ func (m *MemFS) Rename(a, b string) error {
 	if p, ok := m.nodes[path.Dir(b)]; !ok || !p.dir {
 		return &fs.PathError{Op: "rename", Path: b, Err: fs.ErrNotExist}
 	}
+	if old, ok := m.nodes[b]; ok && a != b && (old.dir || nd.dir) { // like a real disk: only a file replaces a file
+		return &fs.PathError{Op: "rename", Path: b, Err: fs.ErrExist}
+	}
 	for k, v := range m.nodes { // move the subtree
 		if k == a || strings.HasPrefix(k, a+"/") {
 			delete(m.nodes, k)
