@@ -9,10 +9,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shreyaspachpor/syncvault/client/syncengine/memserver"
 )
 
-func newWorld(t *testing.T) (*fakeServer, *device, *device) {
-	s := newFakeServer(&fakeClock{t: time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)})
+func newWorld(t *testing.T) (*world, *device, *device) {
+	c := &fakeClock{t: time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)}
+	s := &world{Server: memserver.New(c.Now), clock: c}
 	return s, newDevice(t, s, "A"), newDevice(t, s, "B")
 }
 
@@ -138,11 +141,11 @@ func TestDeltaEditUploadsOnlyChangedChunks(t *testing.T) {
 	_, _ = rand.Read(data)
 	a.write("big.bin", string(data))
 	settle(t, s, a, b)
-	before := s.puts
+	before := s.Puts
 	data[6<<20] ^= 0xff
 	a.write("big.bin", string(data))
 	settle(t, s, a, b)
-	if n := s.puts - before; n < 1 || n > 2 {
+	if n := s.Puts - before; n < 1 || n > 2 {
 		t.Fatalf("edit uploaded %d chunks, want 1-2", n)
 	}
 	if got, _ := b.read("big.bin"); !bytes.Equal([]byte(got), data) {
@@ -243,7 +246,7 @@ func TestDownloadOntoHeldFileIsRetriedNotSkipped(t *testing.T) {
 	settle(t, s, a)
 	var errs int
 	for range 50 {
-		b.e.NotifyRemote(s.seq())
+		b.e.NotifyRemote(s.Seq())
 		if _, err := b.e.Step(t.Context()); err != nil {
 			errs++
 		}

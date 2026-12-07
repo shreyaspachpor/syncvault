@@ -23,9 +23,9 @@ import (
 
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
 	"github.com/shreyaspachpor/syncvault/client/internal/ignore"
-	"github.com/shreyaspachpor/syncvault/client/internal/localdb"
 	"github.com/shreyaspachpor/syncvault/client/internal/logging"
 	"github.com/shreyaspachpor/syncvault/client/internal/watcher"
+	"github.com/shreyaspachpor/syncvault/client/localdb"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
 
@@ -35,6 +35,7 @@ const (
 	RescanInterval = time.Hour        // full local walk
 	MerkleInterval = 6 * time.Hour    // GetTreeHash resync
 	maxAttempts    = 5                // per queued local path, until the next rescan
+	MoveWindow     = 2 * time.Second  // a local delete waits this long for a create it could be a move to
 	transferPar    = 4                // parallel chunk PUTs/GETs
 )
 
@@ -54,6 +55,7 @@ type API interface {
 	Stat(ctx context.Context, fileID string) (*v1.FileInfo, error)
 	CreateFolder(ctx context.Context, parentID, name string) (*v1.FileInfo, error)
 	Delete(ctx context.Context, fileID string) error
+	Move(ctx context.Context, fileID, newParentID, newName string) (*v1.FileInfo, error)
 	GetDownloadPlan(ctx context.Context, fileID string) (*v1.GetDownloadPlanResponse, error)
 	StartUpload(ctx context.Context, m *v1.StartUploadRequest) (*v1.StartUploadResponse, error)
 	GetUploadSession(ctx context.Context, id string) (*v1.GetUploadSessionResponse, error)
@@ -138,6 +140,8 @@ type Engine struct {
 	busy         bool
 	failures     int
 	blockedUntil time.Time
+	pendingDel   map[string]time.Time // locally deleted paths held back for MoveWindow, by deadline
+	placing      map[string]bool      // file ids moveLocal is settling (Step goroutine only)
 	nextScan     time.Time
 	nextMerkle   time.Time
 	nextPoll     time.Time
@@ -151,7 +155,11 @@ type Engine struct {
 type stamp struct {
 	size  int64
 	mtime int64
+	at    time.Time // when the engine wrote it; the echo comes within seconds, or never (a missed event)
 }
+
+// echoWindow is how long a self-write tag waits for its watcher echo.
+const echoWindow = time.Minute
 
 // New prepares an engine; Run starts it.
 func New(cfg Config, deps Deps) (*Engine, error) {
@@ -164,7 +172,7 @@ func New(cfg Config, deps Deps) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, fs: deps.FS, clock: deps.Clock, api: deps.API, db: deps.Store, log: deps.Logger,
 		signal: make(chan struct{}, 1), events: make(chan Event, 64),
-		selfWrites: map[string]stamp{}, attempts: map[string]int{}, queued: map[string]bool{},
+		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, placing: map[string]bool{}, queued: map[string]bool{},
 		needScan: true, needResync: true, remoteDirty: true,
 	}
 	if e.fs == nil {
@@ -440,6 +448,11 @@ func (e *Engine) nextDeadline() time.Time {
 	if e.blockedUntil.After(e.clock.Now()) && e.blockedUntil.Before(d) {
 		d = e.blockedUntil
 	}
+	for _, t := range e.pendingDel {
+		if t.Before(d) {
+			d = t
+		}
+	}
 	return d
 }
 
@@ -506,6 +519,16 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 		return true, "remote", err
 	}
 	e.mu.Lock()
+	var due []string // held-back deletes that no move claimed; sorted so runs replay exactly
+	for p, t := range e.pendingDel {
+		if !e.clock.Now().Before(t) {
+			due = append(due, p)
+		}
+	}
+	slices.Sort(due)
+	for _, p := range due {
+		e.enqueueLocked(p)
+	}
 	if len(e.queue) == 0 {
 		e.mu.Unlock()
 		return false, "", nil
@@ -514,7 +537,7 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 	e.queue = e.queue[1:]
 	delete(e.queued, p)
 	e.mu.Unlock()
-	if err := e.handleLocal(ctx, p); err != nil {
+	if err := e.handleLocal(ctx, p); err != nil && !errors.Is(err, errMovedAside) {
 		e.attempts[p]++
 		if e.attempts[p] < maxAttempts {
 			e.mu.Lock()

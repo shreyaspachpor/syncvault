@@ -61,9 +61,13 @@ build: ## Build the server, the client for every platform, and the web app into 
 	done
 	npm --prefix web run build
 
-# The deterministic simulator lands in CP7; until then this runs the (empty) sim package. Replay: make sim SEED=<n>.
+# Deterministic simulator (sim/). `make sim` runs SIM_SEEDS seeds from SIM_FROM; `make sim SEED=<n>` replays one
+# seed exactly (add SIM_TRACE=1 for every call and the engines' logs). `make test` runs a quick 20.
+# Target-specific: with the bare `export` above, global defaults would reach `make test` too.
+sim: SIM_SEEDS ?= 1000
+sim: SIM_FROM ?= 1
 sim: ## Run the sync simulator (SEED=<n> to replay one seed)
-	SEED=$(SEED) go test -count=1 -run . ./sim/...
+	SEED=$(SEED) SIM_SEEDS=$(SIM_SEEDS) SIM_FROM=$(SIM_FROM) go test -count=1 -timeout 120m -run TestSeeds -v ./sim/
 
 # Writes docs/bench/results.md (the README's numbers come from there). Needs Docker; SV_BENCH_MIB=<n> for a quicker run.
 bench: ## Run chunking and delta-sync benchmarks
