@@ -214,7 +214,7 @@ func (n *node) tree() []string {
 		}
 		rel, _ := filepath.Rel(n.root, p)
 		rel = filepath.ToSlash(rel)
-		if rel == ".syncvault" {
+		if d.Name() == ".syncvault" { // the engine's own folder, at the root and in each shared folder
 			return filepath.SkipDir
 		}
 		if d.IsDir() {
