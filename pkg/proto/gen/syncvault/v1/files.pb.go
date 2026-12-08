@@ -35,11 +35,14 @@ type FileInfo struct {
 	// 0 for folders.
 	CurrentVersion int64 `protobuf:"varint,7,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
 	// BLAKE3 hex of the ordered chunk hash list; empty for folders.
-	ContentHash   string                 `protobuf:"bytes,8,opt,name=content_hash,json=contentHash,proto3" json:"content_hash,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	ModifiedAt    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=modified_at,json=modifiedAt,proto3" json:"modified_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ContentHash string                 `protobuf:"bytes,8,opt,name=content_hash,json=contentHash,proto3" json:"content_hash,omitempty"`
+	CreatedAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	ModifiedAt  *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=modified_at,json=modifiedAt,proto3" json:"modified_at,omitempty"`
+	// Set on a mount: a folder in the caller's root that stands for this shared namespace. Its contents are
+	// listed and synced through that namespace, never as children of the mount in the root.
+	MountNamespaceId string `protobuf:"bytes,11,opt,name=mount_namespace_id,json=mountNamespaceId,proto3" json:"mount_namespace_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *FileInfo) Reset() {
@@ -140,6 +143,13 @@ func (x *FileInfo) GetModifiedAt() *timestamppb.Timestamp {
 		return x.ModifiedAt
 	}
 	return nil
+}
+
+func (x *FileInfo) GetMountNamespaceId() string {
+	if x != nil {
+		return x.MountNamespaceId
+	}
+	return ""
 }
 
 type ListFolderRequest struct {
@@ -1416,7 +1426,7 @@ var File_syncvault_v1_files_proto protoreflect.FileDescriptor
 
 const file_syncvault_v1_files_proto_rawDesc = "" +
 	"\n" +
-	"\x18syncvault/v1/files.proto\x12\fsyncvault.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdd\x02\n" +
+	"\x18syncvault/v1/files.proto\x12\fsyncvault.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8b\x03\n" +
 	"\bFileInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fnamespace_id\x18\x02 \x01(\tR\vnamespaceId\x12\x1b\n" +
@@ -1430,7 +1440,8 @@ const file_syncvault_v1_files_proto_rawDesc = "" +
 	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12;\n" +
 	"\vmodified_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"modifiedAt\"S\n" +
+	"modifiedAt\x12,\n" +
+	"\x12mount_namespace_id\x18\v \x01(\tR\x10mountNamespaceId\"S\n" +
 	"\x11ListFolderRequest\x12!\n" +
 	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12\x1b\n" +
 	"\tfolder_id\x18\x02 \x01(\tR\bfolderId\"r\n" +
