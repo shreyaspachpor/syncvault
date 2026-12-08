@@ -78,6 +78,9 @@ func ToProto(f db.FileInfo) *v1.FileInfo {
 	if f.ParentID.Valid {
 		out.ParentId = f.ParentID.String()
 	}
+	if f.MountNamespaceID.Valid {
+		out.MountNamespaceId = f.MountNamespaceID.String()
+	}
 	return out
 }
 

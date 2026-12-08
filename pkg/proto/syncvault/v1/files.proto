@@ -42,6 +42,9 @@ message FileInfo {
   string content_hash = 8;
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp modified_at = 10;
+  // Set on a mount: a folder in the caller's root that stands for this shared namespace. Its contents are
+  // listed and synced through that namespace, never as children of the mount in the root.
+  string mount_namespace_id = 11;
 }
 
 message ListFolderRequest {
