@@ -181,6 +181,19 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 		e.log.Debug("remote change skipped: ignored", "path", p)
 		return nil
 	}
+	if !known && f.GetIsDir() { // the state may still give p to another item that has since moved or gone on the server: settle that first
+		if other, ok, err := e.db.Get(p); err != nil {
+			return err
+		} else if ok && other.FileID != id && !e.placing[other.FileID] {
+			e.placing[id], e.placing[other.FileID] = true, true
+			err := e.recheck(ctx, other.FileID)
+			delete(e.placing, id)
+			delete(e.placing, other.FileID)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	if known && ent.Path != p {
 		if err := e.moveLocal(ctx, ent.Path, p); errors.Is(err, errPlaced) {
 			return nil // placed by a re-check of the whole chain
