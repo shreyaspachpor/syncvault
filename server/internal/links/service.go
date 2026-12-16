@@ -84,6 +84,15 @@ func (s *Service) create(ctx context.Context, m *v1.CreateLinkRequest) (*v1.Crea
 	if err := a.RequireWrite(); err != nil {
 		return nil, err
 	}
+	ns := f.NamespaceID
+	if f.MountNamespaceID.Valid {
+		ns = f.MountNamespaceID
+	}
+	if enc, err := s.q.IsNamespaceEncrypted(ctx, ns); err != nil {
+		return nil, err
+	} else if enc {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("public links are not available for vaults: the server cannot decrypt their files (ADR 0010)"))
+	}
 	p := db.CreateLinkParams{FileID: f.ID, CreatedBy: id.UserID, MaxDownloads: m.GetMaxDownloads()}
 	if p.MaxDownloads < 0 {
 		return nil, invalid("max_downloads must be 0 (unlimited) or more")

@@ -289,3 +289,51 @@ func TestInteropVectors(t *testing.T) {
 func TestLibsodiumVectors(t *testing.T) {
 	checkVectors(t, readVectors(t, "libsodium.json"))
 }
+
+func TestSealChunkIsDeterministicAndOpens(t *testing.T) {
+	vk := mustKey(t, NewVaultKey)
+	ad, pt := []byte("ns-1"), []byte("deterministic chunk")
+	a, b := SealChunk(vk, pt, ad), SealChunk(vk, pt, ad)
+	if !bytes.Equal(a, b) {
+		t.Fatal("SealChunk is not deterministic")
+	}
+	if len(a) != len(pt)+Overhead {
+		t.Fatalf("len = %d, want %d", len(a), len(pt)+Overhead)
+	}
+	if got, err := DecryptChunk(vk, a, ad); err != nil || !bytes.Equal(got, pt) {
+		t.Fatalf("decrypt: %q, %v", got, err)
+	}
+	if _, err := DecryptChunk(vk, a, []byte("ns-2")); !errors.Is(err, ErrDecrypt) {
+		t.Error("opened under another namespace")
+	}
+	if bytes.Equal(a[:chunkNonceSize], SealChunk(vk, []byte("another"), ad)[:chunkNonceSize]) {
+		t.Error("different chunks share a nonce")
+	}
+	if bytes.Contains(a, pt) {
+		t.Error("ciphertext contains the plaintext")
+	}
+}
+
+// TestChunkVector pins SealChunk and ChunkID for the browser, which must produce identical bytes
+// (web/src/crypto/interop.test.mjs).
+func TestChunkVector(t *testing.T) {
+	var vk Key
+	for i := range vk {
+		vk[i] = byte(i)
+	}
+	ad, pt := []byte("0193f5a8-namespace-id"), []byte("a chunk of plaintext")
+	got := map[string]string{
+		"key": hex.EncodeToString(vk[:]), "ad": hex.EncodeToString(ad), "plaintext": hex.EncodeToString(pt),
+		"id": ChunkID(vk, pt).String(), "sealed": hex.EncodeToString(SealChunk(vk, pt, ad)),
+	}
+	b, _ := json.MarshalIndent(got, "", "  ")
+	if *update {
+		if err := os.WriteFile("testdata/chunk.json", append(b, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile("testdata/chunk.json")
+	if err != nil || !bytes.Equal(bytes.TrimSpace(want), b) {
+		t.Fatal("chunk vector drifted; run with -update only if the format change is intended")
+	}
+}

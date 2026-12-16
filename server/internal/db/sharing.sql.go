@@ -107,13 +107,14 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 
 const getNamespace = `-- name: GetNamespace :one
 
-SELECT n.kind, n.owner_id, u.display_name AS owner_display_name
+SELECT n.kind, n.owner_id, n.encrypted, u.display_name AS owner_display_name
 FROM namespaces n JOIN users u ON u.id = n.owner_id WHERE n.id = $1
 `
 
 type GetNamespaceRow struct {
 	Kind             string
 	OwnerID          pgtype.UUID
+	Encrypted        bool
 	OwnerDisplayName string
 }
 
@@ -122,7 +123,12 @@ type GetNamespaceRow struct {
 func (q *Queries) GetNamespace(ctx context.Context, id pgtype.UUID) (GetNamespaceRow, error) {
 	row := q.db.QueryRow(ctx, getNamespace, id)
 	var i GetNamespaceRow
-	err := row.Scan(&i.Kind, &i.OwnerID, &i.OwnerDisplayName)
+	err := row.Scan(
+		&i.Kind,
+		&i.OwnerID,
+		&i.Encrypted,
+		&i.OwnerDisplayName,
+	)
 	return i, err
 }
 
@@ -256,7 +262,7 @@ func (q *Queries) ListMembers(ctx context.Context, namespaceID pgtype.UUID) ([]L
 }
 
 const listSharedWithMe = `-- name: ListSharedWithMe :many
-SELECT m.namespace_id, m.role, o.display_name AS owner_display_name,
+SELECT m.namespace_id, m.role, n.encrypted, o.display_name AS owner_display_name,
        COALESCE(f.id::text, '')::text AS mount_id, COALESCE(f.name, m.mount_name, '')::text AS mount_name
 FROM namespace_members m
 JOIN namespaces n ON n.id = m.namespace_id AND n.kind = 'shared'
@@ -270,6 +276,7 @@ ORDER BY lower(COALESCE(f.name, m.mount_name, '')), m.namespace_id
 type ListSharedWithMeRow struct {
 	NamespaceID      pgtype.UUID
 	Role             string
+	Encrypted        bool
 	OwnerDisplayName string
 	MountID          string
 	MountName        string
@@ -288,6 +295,7 @@ func (q *Queries) ListSharedWithMe(ctx context.Context, userID pgtype.UUID) ([]L
 		if err := rows.Scan(
 			&i.NamespaceID,
 			&i.Role,
+			&i.Encrypted,
 			&i.OwnerDisplayName,
 			&i.MountID,
 			&i.MountName,

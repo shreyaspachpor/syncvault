@@ -218,3 +218,34 @@ func ParseRecoveryKey(s string) (Key, error) {
 	}
 	return k, nil
 }
+
+// Overhead is what encryption adds to a chunk: the nonce plus the Poly1305 tag.
+const Overhead = chunkNonceSize + 16
+
+const chunkNonceSize = 24
+
+// chunkNonceDomain separates nonce derivation from ChunkID, which is also keyed BLAKE3 under the vault key.
+const chunkNonceDomain = "syncvault/v1/chunk-nonce\x00"
+
+// ChunkNonce derives the nonce SealChunk uses: keyed BLAKE3 over a domain tag, the namespace ID and the chunk's ID.
+func ChunkNonce(vaultKey Key, ad []byte, id hashing.Hash) []byte {
+	k := [32]byte(vaultKey)
+	in := append(append([]byte(chunkNonceDomain), ad...), id[:]...)
+	n := hashing.Keyed(&k, in)
+	return n[:chunkNonceSize]
+}
+
+// SealChunk encrypts a chunk under the vault key with a synthetic nonce (SIV style): the nonce is a PRF of
+// the namespace ID and the chunk's keyed ID, so the same plaintext in the same vault always yields the same
+// ciphertext. Clients need that to re-encrypt a chunk later and get the bytes whose SHA-256 they already
+// sent in StartUpload. It reveals nothing beyond what the chunk ID already does (equal plaintext, equal ID),
+// and distinct plaintexts never share a nonce except with negligible probability. The wire format is the same
+// as EncryptChunk's, so DecryptChunk and libsodium open it. ad must be the namespace ID as bytes.
+func SealChunk(vaultKey Key, plaintext, ad []byte) []byte {
+	aead, err := chacha20poly1305.NewX(vaultKey[:])
+	if err != nil {
+		panic(err) // unreachable: the key is always 32 bytes
+	}
+	nonce := ChunkNonce(vaultKey, ad, ChunkID(vaultKey, plaintext))
+	return aead.Seal(append([]byte(nil), nonce...), nonce, plaintext, ad)
+}
