@@ -605,9 +605,9 @@ func requireVaultKeys(ctx context.Context, q *db.Queries, ns pgtype.UUID, invite
 		} else if ok {
 			continue
 		}
-		if any, err := q.ListMemberKeys(ctx, db.ListMemberKeysParams{NamespaceID: ns, UserID: inv.id}); err != nil {
+		if old, err := q.ListMemberKeys(ctx, db.ListMemberKeysParams{NamespaceID: ns, UserID: inv.id}); err != nil {
 			return err
-		} else if len(any) > 0 { // keys for older epochs only: the vault was rotated since they were sealed
+		} else if len(old) > 0 { // keys for older epochs only: the vault was rotated since they were sealed
 			return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH,
 				"the vault key was rotated; seal the new key to every invitee and invite again")
 		}
