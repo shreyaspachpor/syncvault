@@ -11,10 +11,12 @@ import (
 
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 )
 
 // Exceeded is the QUOTA_EXCEEDED error.
 func Exceeded() error {
+	metrics.QuotaRejections.Inc()
 	e := connect.NewError(connect.CodeResourceExhausted, errors.New("storage quota exceeded: free up space or ask the folder's owner to"))
 	if d, err := connect.NewErrorDetail(&v1.ErrorDetail{Reason: v1.ErrorReason_ERROR_REASON_QUOTA_EXCEEDED}); err == nil {
 		e.AddDetail(d)

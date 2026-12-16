@@ -143,6 +143,7 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000" # not public: ssh -L 3000:localhost:3000 <vm>
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana:/var/lib/grafana
     depends_on:
       prometheus: { condition: service_healthy }

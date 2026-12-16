@@ -54,7 +54,21 @@ End-to-end tests: with `make dev` and `make server` running, install the browser
 
 Desktop client: `go build -o bin/ ./client/cmd/syncvault`, then `bin/syncvault login --server http://localhost:5173` (opens the browser to link the computer) and `bin/syncvault start`. It syncs `~/SyncVault`; `syncvault status`, `pause`, `resume`, `conflicts` and `logout` talk to the running daemon.
 
-Other targets: `make test` (needs Docker), `make lint`, `make proto`, `make sqlc`, `make build`, `make sim`, `make bench`. Run `make help` for the list.
+Other targets: `make test` (needs Docker), `make lint`, `make proto`, `make sqlc`, `make build`, `make sim`, `make bench`, `make load`. Run `make help` for the list.
+
+## Benchmarks
+
+Real numbers from `make bench` (details in [docs/bench/results.md](docs/bench/results.md)) and `make load`, on a 12th Gen Intel i7-1260P laptop (16 logical CPUs), not the 2 vCPU VM the targets name.
+
+| Measure | Target | Result |
+| --- | --- | --- |
+| Delta sync: overwrite 1 MiB inside a 500 MiB file | under 5 MiB uploaded | 2.48 MiB (insert 2.21 MiB, delete 4.63 MiB) |
+| Chunking, FastCDC + BLAKE3, one core | at least 500 MiB/s | 865 MiB/s |
+| Dedup, four versions of a 500 MiB file | reported | 3.93x |
+| Compression, text sources (zstd) / random data | reported | 4.30x / 1.00x (stored raw) |
+| Metadata RPCs at 200 req/s (k6, 60 s, 12,000 requests) | p95 under 100 ms | p95 12.8 ms, p99 19.1 ms, 0 errors |
+
+`make load` needs the k6 binary and a running `make server`; Grafana's SyncVault dashboard (`deploy/grafana/dashboards/`) loads automatically with `make dev`, fed by the API's `/metrics`.
 
 ## Deploy it
 
@@ -66,12 +80,6 @@ Everything runs on one VM from [`deploy/docker-compose.prod.yml`](deploy/docker-
 
 Backups, restore, upgrades and secret rotation: [docs/operations.md](docs/operations.md). Desktop client binaries for Windows, macOS and Linux are attached to each [release](../../releases) (pushed `v*` tags run [the release workflow](.github/workflows/release.yml)); they are unsigned, so expect an OS warning on first run.
 
-## Benchmarks
-
-<!-- BENCHMARKS: the coordinator fills this from CP9's `make bench` numbers. -->
-
-_Numbers from `make bench` will be added here (delta sync, dedup and compression ratios, chunking throughput). Earlier measurements are in [docs/bench/results.md](docs/bench/results.md)._
-
 ## Design decisions
 
 Each is a short [decision record](docs/adr/):
@@ -82,6 +90,7 @@ Each is a short [decision record](docs/adr/):
 - [0006](docs/adr/0006-cp4-versions-trash-retention.md) versions, trash and retention
 - [0007](docs/adr/0007-cp5-change-log-and-realtime.md) change log and live updates
 - [0008](docs/adr/0008-cp8-sharing-links-quotas.md) sharing, public links and quotas
+- [0009](docs/adr/0009-cp9-gc-and-observability.md) chunk garbage collection and observability
 - [0011](docs/adr/0011-cp10-deployment.md) deployment, backups and releases
 
 ## Docs
