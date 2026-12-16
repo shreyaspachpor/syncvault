@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { errorText, queryClient, uploads } from '../api'
+import { sealChunk } from '../crypto/chunk'
+import { vaultKey } from '../crypto/keys'
 import { encodeChunk } from './hashing'
 import { dropPending, savePending, type Pending } from './pending'
-import type { WorkerChunk, WorkerOut } from './upload.worker'
+import type { WorkerChunk, WorkerIn, WorkerOut } from './upload.worker'
 
 export type Job = {
   id: string
@@ -78,7 +80,16 @@ export async function fetchRetry(url: string, init: RequestInit) {
   }
 }
 
-function hashInWorker(file: File, signal: AbortSignal) {
+/** A vault's key and namespace, which turn on encryption for an upload. */
+type Vault = NonNullable<WorkerIn['vault']>
+
+/** The vault an upload into namespace ns goes to, if ns is a vault (throws while it is locked). */
+async function vaultOf(ns: string): Promise<Vault | undefined> {
+  const key = await vaultKey(ns)
+  return key && { key, namespaceId: ns }
+}
+
+function hashInWorker(file: File, signal: AbortSignal, vault?: Vault) {
   return new Promise<WorkerChunk[]>((resolve, reject) => {
     const worker = new Worker(new URL('./upload.worker.ts', import.meta.url), {
       type: 'module',
@@ -99,7 +110,7 @@ function hashInWorker(file: File, signal: AbortSignal) {
       stop()
       reject(new Error(e.message))
     }
-    worker.postMessage({ file })
+    worker.postMessage({ file, vault } satisfies WorkerIn)
   })
 }
 
@@ -113,6 +124,7 @@ async function sendAndCommit(
   sessionId: string,
   missing: Missing[],
   signal: AbortSignal,
+  vault?: Vault,
 ) {
   const byHash = new Map(chunks.map((c) => [c.hash, c]))
   const missingBytes = missing.reduce(
@@ -128,7 +140,18 @@ async function sendAndCommit(
       c.offset,
       c.offset + c.length,
     )
-    if (c.encoding === 'zstd') {
+    if (vault) {
+      // Encryption is deterministic (src/crypto/chunk.ts), so this is the object the checksum covers.
+      const stored = await sealChunk(
+        vault.key,
+        vault.namespaceId,
+        new Uint8Array(await body.arrayBuffer()),
+        c.hash,
+      )
+      if (stored.length !== c.storedSize)
+        throw new Error('encrypting a chunk gave a different result')
+      body = stored as Uint8Array<ArrayBuffer>
+    } else if (c.encoding === 'zstd') {
       const { stored } = await encodeChunk(
         new Uint8Array(await body.arrayBuffer()),
       )
@@ -210,7 +233,8 @@ function uploadOne(
   namespaceId = '',
 ) {
   return runJob(job, async (signal, setSession) => {
-    const chunks = await hashInWorker(file, signal)
+    const vault = await vaultOf(namespaceId)
+    const chunks = await hashInWorker(file, signal, vault)
     const start = await uploads.startUpload(
       {
         namespaceId,
@@ -236,6 +260,7 @@ function uploadOne(
       size: file.size,
       lastModified: file.lastModified,
       parentId,
+      namespaceId,
       chunks,
       expiresAt: Number(start.expiresAt?.seconds ?? 0n) * 1000,
     })
@@ -246,6 +271,7 @@ function uploadOne(
       start.sessionId,
       start.missing,
       signal,
+      vault,
     )
   })
 }
@@ -274,7 +300,8 @@ export async function resumeUpload(p: Pending, file: File) {
     setSession(p.sessionId)
     if (file.size !== p.size || file.lastModified !== p.lastModified)
       throw new Error(`That isn't the same file as “${p.name}”.`)
-    const chunks = await hashInWorker(file, signal)
+    const vault = await vaultOf(p.namespaceId ?? '')
+    const chunks = await hashInWorker(file, signal, vault)
     if (
       chunks.length !== p.chunks.length ||
       chunks.some((c, i) => c.hash !== p.chunks[i].hash)
@@ -290,6 +317,14 @@ export async function resumeUpload(p: Pending, file: File) {
         return update(job.id, { status: 'done', sent: file.size })
       throw new Error('That upload expired; upload the file again.')
     }
-    await sendAndCommit(job, file, chunks, p.sessionId, s.missing, signal)
+    await sendAndCommit(
+      job,
+      file,
+      chunks,
+      p.sessionId,
+      s.missing,
+      signal,
+      vault,
+    )
   })
 }

@@ -325,6 +325,7 @@ func TestChunkVector(t *testing.T) {
 	got := map[string]string{
 		"key": hex.EncodeToString(vk[:]), "ad": hex.EncodeToString(ad), "plaintext": hex.EncodeToString(pt),
 		"id": ChunkID(vk, pt).String(), "sealed": hex.EncodeToString(SealChunk(vk, pt, ad)),
+		"recovery_key": hex.EncodeToString(vk[:]), "recovery_printed": FormatRecoveryKey(vk),
 	}
 	b, _ := json.MarshalIndent(got, "", "  ")
 	if *update {
