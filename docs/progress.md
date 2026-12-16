@@ -297,7 +297,7 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Decisions for your review** (made autonomously; details in ADR 0009)
 
-- `ExistingChunks` restarts the grace period of unreferenced chunks it reports as present. That is what makes the 24-hour grace protect uploads in flight; `GC_GRACE` must stay at or above the 24-hour session lifetime.
+- `ExistingChunks` restarts the grace period of unreferenced chunks it reports as present. That is what makes the 24-hour grace protect uploads in flight; `GC_GRACE` must stay at or above the 24-hour session lifetime. As a second guard, `CommitUpload` row-locks the chunks it counts as already stored and aborts (`Aborted`, "call GetUploadSession") if one has been swept, so a commit can never record a chunk whose object is gone (`TestCommitFailsWhenGCTookAReportedChunk`).
 - New dependency: `github.com/prometheus/client_golang` (the spec names Prometheus). Its `testutil` package is used in tests.
 - Migration 00005 adds `chunks_unreferenced_idx` and `version_chunks_hash_idx`. If another branch also adds a 00005, renumber one.
 - `/metrics` is served on the API port, unauthenticated, as the spec's route table says "internal network only"; CP10's proxy must not route it.

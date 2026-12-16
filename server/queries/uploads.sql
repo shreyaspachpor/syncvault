@@ -40,6 +40,16 @@ SELECT sqlc.arg(version_id)::uuid, unnest(sqlc.arg(idxs)::int[]), unnest(sqlc.ar
 -- name: SetCurrentVersion :exec
 UPDATE files SET current_version = sqlc.arg(version_no), size = sqlc.arg(size) WHERE id = sqlc.arg(id);
 
+-- name: LockRecordedChunks :one
+-- Row-locks the namespace's chunks for these hashes until the commit ends, so the GC sweep (SKIP LOCKED) cannot
+-- delete one between the commit's check and its new reference; returns how many still exist.
+SELECT count(*)::bigint FROM (
+    SELECT 1 FROM chunks
+    WHERE namespace_id = sqlc.arg(namespace_id) AND hash = ANY (sqlc.arg(hashes)::text[])
+    ORDER BY hash
+    FOR UPDATE
+) l;
+
 -- name: AddChunkRefs :one
 -- Adds n references per hash; returns the stored bytes of chunks that are new to the namespace.
 WITH input AS (

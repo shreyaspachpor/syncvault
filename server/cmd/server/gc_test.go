@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
@@ -279,6 +280,53 @@ func TestMetricsEndpoint(t *testing.T) {
 		"syncvault_bytes_uploaded_total", "syncvault_scrub_chunks_total"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("/metrics lacks %s", want)
+		}
+	}
+}
+
+// A chunk StartUpload reported as stored but the sweep deleted before the commit (here: a sweep clocked past the
+// grace) must fail the commit, not leave a new version pointing at a missing object; a resumed upload succeeds.
+// The commit's pre-check catches a sweep that finished first (FailedPrecondition); a sweep landing between that
+// check and the commit's transaction is caught by LockRecordedChunks (Aborted), which this test cannot interleave.
+func TestCommitFailsWhenGCTookAReportedChunk(t *testing.T) {
+	tok, ns := user(t)
+	data := randomData(2<<20, 7)
+	res, _ := doUpload(t, tok, upload{name: "a.bin"}, data)
+	purge(t, tok, res.GetFile().GetId())
+
+	refs, stored := chunkRefs(data)
+	start, err := upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{Name: "b.bin", Size: int64(len(data)), Chunks: refs}, tok))
+	if err != nil || len(start.Msg.GetMissing()) != 0 {
+		t.Fatalf("start: %v, missing %d", err, len(start.Msg.GetMissing()))
+	}
+	if _, err := newGC(time.Now().Add(25 * time.Hour)).Sweep(t.Context()); err != nil || chunkRows(t, ns) != 0 {
+		t.Fatalf("sweep: %v, %d rows left", err, chunkRows(t, ns))
+	}
+	sid := start.Msg.GetSessionId()
+	_, err = upc.CommitUpload(t.Context(), bearer(&v1.CommitUploadRequest{SessionId: sid}, tok))
+	if c := connect.CodeOf(err); c != connect.CodeAborted && c != connect.CodeFailedPrecondition {
+		t.Fatalf("commit after the sweep: %v, want Aborted or FailedPrecondition", err)
+	}
+	if chunkRows(t, ns) != 0 {
+		t.Fatal("the aborted commit recorded chunks")
+	}
+
+	s, err := upc.GetUploadSession(t.Context(), bearer(&v1.GetUploadSessionRequest{SessionId: sid}, tok))
+	if err != nil || len(s.Msg.GetMissing()) == 0 {
+		t.Fatalf("resume: %v, missing %d", err, len(s.Msg.GetMissing()))
+	}
+	for _, m := range s.Msg.GetMissing() {
+		if code := put(t, m, stored[m.GetHash()]); code != http.StatusOK {
+			t.Fatalf("PUT %s: %d", m.GetHash(), code)
+		}
+	}
+	if _, err := upc.CommitUpload(t.Context(), bearer(&v1.CommitUploadRequest{SessionId: sid}, tok)); err != nil {
+		t.Fatal(err)
+	}
+	refsConsistent(t, ns)
+	for _, k := range chunkKeys(t, ns) {
+		if !objectExists(t, k) {
+			t.Fatalf("committed chunk %s has no object", k)
 		}
 	}
 }
