@@ -161,7 +161,9 @@ type SharedFolder struct {
 	MountId          string `protobuf:"bytes,3,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
 	OwnerDisplayName string `protobuf:"bytes,4,opt,name=owner_display_name,json=ownerDisplayName,proto3" json:"owner_display_name,omitempty"`
 	// The caller's role.
-	Role          string `protobuf:"bytes,5,opt,name=role,proto3" json:"role,omitempty"`
+	Role string `protobuf:"bytes,5,opt,name=role,proto3" json:"role,omitempty"`
+	// True for an end-to-end encrypted vault (ADR 0010).
+	Encrypted     bool `protobuf:"varint,6,opt,name=encrypted,proto3" json:"encrypted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -229,6 +231,13 @@ func (x *SharedFolder) GetRole() string {
 		return x.Role
 	}
 	return ""
+}
+
+func (x *SharedFolder) GetEncrypted() bool {
+	if x != nil {
+		return x.Encrypted
+	}
+	return false
 }
 
 type ShareFolderRequest struct {
@@ -796,14 +805,15 @@ const file_syncvault_v1_share_proto_rawDesc = "" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12\x12\n" +
 	"\x04role\x18\x04 \x01(\tR\x04role\x125\n" +
-	"\badded_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aaddedAt\"\xad\x01\n" +
+	"\badded_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\aaddedAt\"\xcb\x01\n" +
 	"\fSharedFolder\x12!\n" +
 	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12\x1d\n" +
 	"\n" +
 	"mount_name\x18\x02 \x01(\tR\tmountName\x12\x19\n" +
 	"\bmount_id\x18\x03 \x01(\tR\amountId\x12,\n" +
 	"\x12owner_display_name\x18\x04 \x01(\tR\x10ownerDisplayName\x12\x12\n" +
-	"\x04role\x18\x05 \x01(\tR\x04role\"\x8a\x01\n" +
+	"\x04role\x18\x05 \x01(\tR\x04role\x12\x1c\n" +
+	"\tencrypted\x18\x06 \x01(\bR\tencrypted\"\x8a\x01\n" +
 	"\x12ShareFolderRequest\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12.\n" +
 	"\ainvites\x18\x02 \x03(\v2\x14.syncvault.v1.InviteR\ainvites\x12'\n" +

@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "syncvault/v1/files.proto";
+
+// KeyService stores the key material for end-to-end encrypted vaults (ADR 0010). The server holds public keys
+// and secrets that are already wrapped on the client; it never sees a passphrase, a recovery key, a private key
+// or a vault key, and cannot check the wrapped bytes. All key math happens in pkg/crypto (desktop) and
+// libsodium (web), which agree on the formats.
+service KeyService {
+  // Stores the caller's key pair once; AlreadyExists afterwards.
+  rpc SetupKeys(SetupKeysRequest) returns (SetupKeysResponse);
+  // NotFound until SetupKeys has run.
+  rpc GetMyKeys(GetMyKeysRequest) returns (GetMyKeysResponse);
+  // Replaces the passphrase wrapping (after a recovery, or a passphrase change). The key pair is unchanged.
+  rpc ChangePassphrase(ChangePassphraseRequest) returns (ChangePassphraseResponse);
+  // The public key of the account with this email, so the caller can seal a vault key to it.
+  rpc GetPublicKey(GetPublicKeyRequest) returns (GetPublicKeyResponse);
+  // Creates a vault: an encrypted shared namespace with its mount folder in the caller's root.
+  rpc CreateVault(CreateVaultRequest) returns (CreateVaultResponse);
+  // Owner only. Stores vault keys sealed to other users, before ShareFolder invites them.
+  rpc PutNamespaceKeys(PutNamespaceKeysRequest) returns (PutNamespaceKeysResponse);
+  // Members only. Works for any namespace the caller belongs to: `encrypted` is false for plain ones.
+  rpc GetNamespaceKey(GetNamespaceKeyRequest) returns (GetNamespaceKeyResponse);
+}
+
+message SetupKeysRequest {
+  // X25519 public key (32 bytes).
+  bytes public_key = 1;
+  // The private key sealed under the Argon2id-derived passphrase key (nonce || ciphertext || tag).
+  bytes encrypted_private_key = 2;
+  bytes kdf_salt = 3;
+  // JSON, e.g. {"t":3,"m_kib":65536}.
+  string kdf_params = 4;
+  // The same private key sealed under the recovery key.
+  bytes recovery_encrypted_private_key = 5;
+}
+
+message SetupKeysResponse {}
+
+message GetMyKeysRequest {}
+
+message GetMyKeysResponse {
+  bytes public_key = 1;
+  bytes encrypted_private_key = 2;
+  bytes kdf_salt = 3;
+  string kdf_params = 4;
+  bytes recovery_encrypted_private_key = 5;
+}
+
+message ChangePassphraseRequest {
+  bytes encrypted_private_key = 1;
+  bytes kdf_salt = 2;
+  string kdf_params = 3;
+}
+
+message ChangePassphraseResponse {}
+
+message GetPublicKeyRequest {
+  string email = 1;
+}
+
+message GetPublicKeyResponse {
+  string user_id = 1;
+  bytes public_key = 2;
+}
+
+message CreateVaultRequest {
+  // Name of the vault's folder in the caller's root (the usual name rules apply).
+  string name = 1;
+  // The new random vault key sealed to the caller's own public key.
+  bytes wrapped_key = 2;
+  string idempotency_key = 3;
+}
+
+message CreateVaultResponse {
+  string namespace_id = 1;
+  // The vault's mount folder in the caller's root.
+  FileInfo folder = 2;
+}
+
+message NamespaceKey {
+  string user_id = 1;
+  bytes wrapped_key = 2;
+}
+
+message PutNamespaceKeysRequest {
+  string namespace_id = 1;
+  repeated NamespaceKey keys = 2;
+}
+
+message PutNamespaceKeysResponse {}
+
+message GetNamespaceKeyRequest {
+  string namespace_id = 1;
+}
+
+message GetNamespaceKeyResponse {
+  bool encrypted = 1;
+  // The vault key sealed to the caller's public key; empty when not encrypted.
+  bytes wrapped_key = 2;
+}

@@ -110,6 +110,13 @@ type Namespace struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type NamespaceKey struct {
+	NamespaceID pgtype.UUID
+	UserID      pgtype.UUID
+	WrappedKey  []byte
+	CreatedAt   pgtype.Timestamptz
+}
+
 type NamespaceMember struct {
 	NamespaceID   pgtype.UUID
 	UserID        pgtype.UUID
@@ -185,6 +192,17 @@ type User struct {
 	QuotaBytes      int64
 	UsedBytes       int64
 	CreatedAt       pgtype.Timestamptz
+}
+
+type UserKey struct {
+	UserID                      pgtype.UUID
+	PublicKey                   []byte
+	EncryptedPrivateKey         []byte
+	KdfSalt                     []byte
+	KdfParams                   []byte
+	RecoveryEncryptedPrivateKey []byte
+	CreatedAt                   pgtype.Timestamptz
+	UpdatedAt                   pgtype.Timestamptz
 }
 
 type VersionChunk struct {

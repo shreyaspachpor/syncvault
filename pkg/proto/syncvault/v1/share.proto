@@ -45,6 +45,8 @@ message SharedFolder {
   string owner_display_name = 4;
   // The caller's role.
   string role = 5;
+  // True for an end-to-end encrypted vault (ADR 0010).
+  bool encrypted = 6;
 }
 
 message ShareFolderRequest {

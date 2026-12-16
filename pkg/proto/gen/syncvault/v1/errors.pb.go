@@ -32,6 +32,7 @@ const (
 	ErrorReason_ERROR_REASON_CURSOR_EXPIRED   ErrorReason = 4 // out_of_range
 	ErrorReason_ERROR_REASON_NAME_INVALID     ErrorReason = 5 // invalid_argument
 	ErrorReason_ERROR_REASON_NAME_TAKEN       ErrorReason = 6 // already_exists
+	ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP  ErrorReason = 7 // failed_precondition: an invitee has no encryption keys yet
 )
 
 // Enum value maps for ErrorReason.
@@ -44,6 +45,7 @@ var (
 		4: "ERROR_REASON_CURSOR_EXPIRED",
 		5: "ERROR_REASON_NAME_INVALID",
 		6: "ERROR_REASON_NAME_TAKEN",
+		7: "ERROR_REASON_KEYS_NOT_SET_UP",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED":      0,
@@ -53,6 +55,7 @@ var (
 		"ERROR_REASON_CURSOR_EXPIRED":   4,
 		"ERROR_REASON_NAME_INVALID":     5,
 		"ERROR_REASON_NAME_TAKEN":       6,
+		"ERROR_REASON_KEYS_NOT_SET_UP":  7,
 	}
 )
 
@@ -134,7 +137,7 @@ const file_syncvault_v1_errors_proto_rawDesc = "" +
 	"\n" +
 	"\x19syncvault/v1/errors.proto\x12\fsyncvault.v1\"@\n" +
 	"\vErrorDetail\x121\n" +
-	"\x06reason\x18\x01 \x01(\x0e2\x19.syncvault.v1.ErrorReasonR\x06reason*\xeb\x01\n" +
+	"\x06reason\x18\x01 \x01(\x0e2\x19.syncvault.v1.ErrorReasonR\x06reason*\x8d\x02\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dERROR_REASON_VERSION_CONFLICT\x10\x01\x12\x1f\n" +
@@ -142,7 +145,8 @@ const file_syncvault_v1_errors_proto_rawDesc = "" +
 	"\x19ERROR_REASON_RATE_LIMITED\x10\x03\x12\x1f\n" +
 	"\x1bERROR_REASON_CURSOR_EXPIRED\x10\x04\x12\x1d\n" +
 	"\x19ERROR_REASON_NAME_INVALID\x10\x05\x12\x1b\n" +
-	"\x17ERROR_REASON_NAME_TAKEN\x10\x06B\xbc\x01\n" +
+	"\x17ERROR_REASON_NAME_TAKEN\x10\x06\x12 \n" +
+	"\x1cERROR_REASON_KEYS_NOT_SET_UP\x10\aB\xbc\x01\n" +
 	"\x10com.syncvault.v1B\vErrorsProtoP\x01ZJgithub.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1;syncvaultv1\xa2\x02\x03SXX\xaa\x02\fSyncvault.V1\xca\x02\fSyncvault\\V1\xe2\x02\x18Syncvault\\V1\\GPBMetadata\xea\x02\rSyncvault::V1b\x06proto3"
 
 var (
