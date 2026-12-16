@@ -306,3 +306,4 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Prometheus scrapes `server:8080/metrics`, which CP9 adds; the dashboard is CP9's. The prod Grafana uses the same provisioning directory as dev.
 - The backup healthcheck only checks the local volume; a failed off-site upload prints an error but the dump is kept and the container stays healthy.
 - Safari passkeys still need your macOS check. Benchmarks section of the README is a placeholder for CP9's numbers.
+- A data race in `client/syncengine/mounts.go` (`TestSharedFolderOnDesktop`, CP8 code) showed up once in a full `make test` run while other workers loaded the machine; it did not reproduce on the re-run (green). Worth a look under `-race -count=N`.
