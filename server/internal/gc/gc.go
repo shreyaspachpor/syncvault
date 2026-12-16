@@ -2,7 +2,7 @@
 //   - Sweep deletes chunks that have had ref_count = 0 for longer than the grace period;
 //   - MarkSweep recounts every chunk's references from version_chunks, repairs drift and reports it;
 //   - Orphans deletes bucket objects that have no chunks row after the orphan age;
-//   - Scrub re-reads a random sample of chunks and verifies their BLAKE3 hash.
+//   - Scrub re-reads the next batch of chunks, walking the table across runs, and verifies their BLAKE3 hash.
 //
 // Every job takes one Postgres advisory lock first, so only one server instance runs GC at a time. Chunks of
 // deleted accounts and copies released by sharing or cross-namespace moves (ADR 0008) are reclaimed by Sweep
@@ -43,6 +43,9 @@ type GC struct {
 	Batch int32
 	// ScrubSample is how many chunks one scrub run verifies (default 500).
 	ScrubSample int32
+	// OrphanPages is how many pages of Batch bucket keys one orphan run walks before it stops and leaves its
+	// position for the next run (default 1000).
+	OrphanPages int32
 }
 
 func (g *GC) now() time.Time {
@@ -178,60 +181,85 @@ func (g *GC) MarkSweep(ctx context.Context) (Drift, error) {
 
 // Orphans deletes objects older than the orphan age that have no chunks row (abandoned uploads, deleted accounts).
 // Keys that do not look like {namespace_id}/{hash[0:2]}/{hash} are left alone.
+//
+// It walks the bucket in pages of Batch keys, checking each page against the table in one query, and saves the last
+// key it handled in gc_cursors. A run stops after OrphanPages pages and the next one resumes there, so a pass over a
+// huge bucket is spread across runs; at the end of the bucket the cursor resets and the next run starts a new pass.
 func (g *GC) Orphans(ctx context.Context) (int64, error) {
 	var deleted int64
 	_, err := g.locked(ctx, func() error {
 		cutoff := g.now().Add(-orDefault(g.OrphanAge, 48*time.Hour))
-		batch := int(orDefault(g.Batch, 500))
-		var keys []storage.Listed
-		flush := func() error {
-			if len(keys) == 0 {
-				return nil
-			}
-			defer func() { keys = keys[:0] }()
-			p := db.StoredChunkKeysParams{}
-			for _, k := range keys {
-				ns, hash, _ := parseKey(k.Key)
-				p.Namespaces = append(p.Namespaces, ns)
-				p.Hashes = append(p.Hashes, hash)
-			}
-			have, err := db.New(g.Pool).StoredChunkKeys(ctx, p)
-			if err != nil {
-				return err
-			}
-			stored := map[string]bool{}
-			for _, h := range have {
-				stored[storage.Key(uuidString(h.NamespaceID), h.Hash)] = true
-			}
-			for _, k := range keys {
-				if stored[k.Key] {
-					continue
-				}
-				if err := g.Blob.Delete(ctx, k.Key); err != nil {
-					g.Log.WarnContext(ctx, "gc: orphan delete failed", "key", k.Key, "err", err)
-					continue
-				}
-				deleted++
-				metrics.GCOrphansDeleted.Inc()
-			}
-			return nil
-		}
-		err := g.Blob.List(ctx, func(o storage.Listed) error {
-			if _, _, ok := parseKey(o.Key); !ok || !o.LastModified.Before(cutoff) {
-				return nil
-			}
-			keys = append(keys, o)
-			if len(keys) >= batch {
-				return flush()
-			}
-			return nil
-		})
+		page := int(orDefault(g.Batch, 500))
+		q := db.New(g.Pool)
+		after, err := q.GetGCCursor(ctx, "orphans")
 		if err != nil {
 			return err
 		}
-		return flush()
+		for range orDefault(g.OrphanPages, 1000) {
+			objs, err := g.Blob.ListPage(ctx, after, page)
+			if err != nil {
+				return err
+			}
+			n, err := g.sweepOrphanPage(ctx, objs, cutoff)
+			deleted += n
+			if err != nil {
+				return err
+			}
+			if len(objs) > 0 {
+				after = objs[len(objs)-1].Key
+			}
+			if len(objs) < page { // end of the bucket: start over next time
+				after = ""
+			}
+			if err := q.SetGCCursor(ctx, db.SetGCCursorParams{Name: "orphans", Position: after}); err != nil {
+				return err
+			}
+			if after == "" {
+				return nil
+			}
+		}
+		return nil
 	})
 	return deleted, err
+}
+
+// sweepOrphanPage deletes the old objects of one listing page that have no chunks row.
+func (g *GC) sweepOrphanPage(ctx context.Context, objs []storage.Listed, cutoff time.Time) (int64, error) {
+	var keys []storage.Listed
+	p := db.StoredChunkKeysParams{}
+	for _, o := range objs {
+		ns, hash, ok := parseKey(o.Key)
+		if !ok || !o.LastModified.Before(cutoff) {
+			continue
+		}
+		keys = append(keys, o)
+		p.Namespaces = append(p.Namespaces, ns)
+		p.Hashes = append(p.Hashes, hash)
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	have, err := db.New(g.Pool).StoredChunkKeys(ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	stored := map[string]bool{}
+	for _, h := range have {
+		stored[storage.Key(uuidString(h.NamespaceID), h.Hash)] = true
+	}
+	var deleted int64
+	for _, k := range keys {
+		if stored[k.Key] {
+			continue
+		}
+		if err := g.Blob.Delete(ctx, k.Key); err != nil {
+			g.Log.WarnContext(ctx, "gc: orphan delete failed", "key", k.Key, "err", err)
+			continue
+		}
+		deleted++
+		metrics.GCOrphansDeleted.Inc()
+	}
+	return deleted, nil
 }
 
 // parseKey splits a chunk object key; ok is false for anything else.
@@ -255,13 +283,33 @@ func uuidString(u pgtype.UUID) string {
 // ScrubResult counts what one scrub run found.
 type ScrubResult struct{ Checked, Corrupt, Missing int }
 
-// Scrub re-reads a random sample of live chunks, decodes them and checks their BLAKE3 hash and size. Corrupt and
+// Scrub re-reads the next ScrubSample live chunks after its saved cursor (primary-key order, so no table sort),
+// decodes them and checks their BLAKE3 hash and size. Corrupt and
 // missing chunks are logged (by namespace and hash, never by file) and counted in scrub_chunks_total.
 func (g *GC) Scrub(ctx context.Context) (ScrubResult, error) {
 	var r ScrubResult
 	_, err := g.locked(ctx, func() error {
-		rows, err := db.New(g.Pool).ScrubSample(ctx, orDefault(g.ScrubSample, 500))
+		q := db.New(g.Pool)
+		sample := orDefault(g.ScrubSample, 500)
+		pos, err := q.GetGCCursor(ctx, "scrub")
 		if err != nil {
+			return err
+		}
+		var after db.ScrubBatchParams
+		after.AfterNamespace.Valid, after.Sample = true, sample
+		if ns, hash, ok := strings.Cut(pos, "/"); ok && after.AfterNamespace.Scan(ns) == nil {
+			after.AfterHash = hash
+		}
+		rows, err := q.ScrubBatch(ctx, after)
+		if err != nil {
+			return err
+		}
+		next := "" // a short batch means the end of the table: the next run starts over
+		if len(rows) == int(sample) {
+			last := rows[len(rows)-1]
+			next = uuidString(last.NamespaceID) + "/" + last.Hash
+		}
+		if err := q.SetGCCursor(ctx, db.SetGCCursorParams{Name: "scrub", Position: next}); err != nil {
 			return err
 		}
 		for _, c := range rows {
@@ -287,7 +335,7 @@ func (g *GC) Scrub(ctx context.Context) (ScrubResult, error) {
 }
 
 // verify returns ok, corrupt or missing; an error means the store could not be read at all.
-func (g *GC) verify(ctx context.Context, c db.ScrubSampleRow) (string, error) {
+func (g *GC) verify(ctx context.Context, c db.ScrubBatchRow) (string, error) {
 	body, _, err := g.Blob.Get(ctx, c.StorageKey)
 	if errors.Is(err, storage.ErrNotFound) {
 		return "missing", nil
