@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,10 +19,13 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"start"}, command{name: "start"}},
 		{[]string{"status"}, command{name: "status"}},
 		{[]string{"logout"}, command{name: "logout"}},
+		{[]string{"keys", "setup"}, command{name: "keys", args: []string{"setup"}}},
+		{[]string{"vault", "create", "Tax papers"}, command{name: "vault", args: []string{"create", "Tax papers"}, role: "editor"}},
+		{[]string{"vault", "share", "--role", "viewer", "Tax", "a@b.c"}, command{name: "vault", args: []string{"share", "Tax", "a@b.c"}, role: "viewer"}},
 	}
 	for _, tc := range ok {
 		got, err := parseArgs(tc.args)
-		if err != nil || got != tc.want {
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%v: got %+v, %v", tc.args, got, err)
 		}
 	}
@@ -30,6 +34,7 @@ func TestParseArgs(t *testing.T) {
 		{"sync"},
 		{"status", "--headless"},
 		{"pause", "extra"},
+		{"vault", "share", "--role", "owner", "x", "y"},
 		{"login", "--server", "ftp://x"},
 		{"login", "--server", "vault.example.com"},
 		{"login", "--server", "https://x/some/path"},
