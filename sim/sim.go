@@ -184,7 +184,7 @@ func (d *device) seal(k crypto.Key) error {
 }
 
 // keyset opens every epoch's key the server has for this device up to the server's current epoch.
-func (d *device) keyset(ctx context.Context) (syncengine.VaultKeyset, error) {
+func (d *device) keyset(_ context.Context) (syncengine.VaultKeyset, error) {
 	if d.offline && !d.api.calm {
 		return syncengine.VaultKeyset{}, errUnavailable
 	}

@@ -186,7 +186,7 @@ func vaultStart(t *testing.T, tok string, key crypto.Key, epoch uint32, ns, name
 
 func fetchBody(t *testing.T, url string) []byte {
 	t.Helper()
-	res, err := http.Get(url) //nolint:noctx // test helper
+	res, err := http.Get(url) //nolint:noctx,gosec // test helper, presigned URL from the server under test
 	if err != nil {
 		t.Fatal(err)
 	}

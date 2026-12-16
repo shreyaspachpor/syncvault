@@ -218,7 +218,9 @@ test('rotate a vault key, upload from a stale tab, and remove a member', async (
   await owner.getByRole('button', { name: 'New vault' }).click()
   await owner.getByLabel('Vault name').fill('Rotating')
   await owner.getByRole('button', { name: 'Create vault' }).click()
+  await expect(row(owner, 'Rotating').getByText('🔒 Vault')).toBeVisible()
   await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
   const upload = async (page: Page, name: string, text: string) => {
     await page.getByLabel('Upload files').setInputFiles({
       name,
@@ -290,6 +292,8 @@ test('rotate a vault key, upload from a stale tab, and remove a member', async (
   await owner.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
   await owner.goto('/')
   await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
+  await expect(row(owner, 'old.txt')).toBeVisible()
   await upload(owner, 'after.txt', `${CANARY} epoch three`)
   expect(await download(owner, 'after.txt')).toBe(`${CANARY} epoch three`)
   expect(await download(owner, 'old.txt')).toBe(`${CANARY} epoch one`)
