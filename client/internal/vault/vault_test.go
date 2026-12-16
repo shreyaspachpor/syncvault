@@ -13,14 +13,20 @@ import (
 type fakeServer struct {
 	users  map[string]*v1.GetMyKeysResponse // by user id
 	emails map[string]string
-	vaults map[string]map[string][]byte // namespace -> user -> wrapped key
+	vaults map[string]*fakeVault
 }
 
 func newFake() *fakeServer {
-	return &fakeServer{users: map[string]*v1.GetMyKeysResponse{}, emails: map[string]string{}, vaults: map[string]map[string][]byte{}}
+	return &fakeServer{users: map[string]*v1.GetMyKeysResponse{}, emails: map[string]string{}, vaults: map[string]*fakeVault{}}
 }
 
 func (f *fakeServer) as(id, email string) *fakeAs { f.emails[email] = id; return &fakeAs{f, id} }
+
+// fakeVault is the server's view of a vault: its epoch and each member's sealed keys per epoch.
+type fakeVault struct {
+	epoch uint32
+	keys  map[string]map[uint32][]byte // user -> epoch -> wrapped key
+}
 
 type fakeAs struct {
 	*fakeServer
@@ -44,21 +50,65 @@ func (f *fakeAs) GetPublicKey(_ context.Context, email string) (*v1.GetPublicKey
 }
 func (f *fakeAs) CreateVault(_ context.Context, _ string, wrapped []byte) (*v1.CreateVaultResponse, error) {
 	ns := "ns-" + f.id
-	f.vaults[ns] = map[string][]byte{f.id: wrapped}
+	f.vaults[ns] = &fakeVault{epoch: 1, keys: map[string]map[uint32][]byte{f.id: {1: wrapped}}}
 	return &v1.CreateVaultResponse{NamespaceId: ns, Folder: &v1.FileInfo{Id: "mount"}}, nil
 }
 func (f *fakeAs) PutNamespaceKeys(_ context.Context, ns string, keys []*v1.NamespaceKey) error {
 	for _, k := range keys {
-		f.vaults[ns][k.GetUserId()] = k.GetWrappedKey()
+		if f.vaults[ns].keys[k.GetUserId()] == nil {
+			f.vaults[ns].keys[k.GetUserId()] = map[uint32][]byte{}
+		}
+		f.vaults[ns].keys[k.GetUserId()][k.GetEpoch()] = k.GetWrappedKey()
 	}
 	return nil
 }
 func (f *fakeAs) GetNamespaceKey(_ context.Context, ns string) (*v1.GetNamespaceKeyResponse, error) {
-	w, ok := f.vaults[ns][f.id]
-	if !ok {
+	v := f.vaults[ns]
+	mine := v.keys[f.id]
+	if mine[v.epoch] == nil {
 		return nil, errors.New("not found")
 	}
-	return &v1.GetNamespaceKeyResponse{Encrypted: true, WrappedKey: w}, nil
+	out := &v1.GetNamespaceKeyResponse{Encrypted: true, WrappedKey: mine[v.epoch], KeyEpoch: v.epoch}
+	for ep := uint32(1); ep <= v.epoch; ep++ {
+		if w := mine[ep]; w != nil {
+			out.Keys = append(out.Keys, &v1.NamespaceKey{Epoch: ep, WrappedKey: w})
+		}
+	}
+	return out, nil
+}
+func (f *fakeAs) ListVaultMembers(_ context.Context, ns string) (*v1.ListVaultMembersResponse, error) {
+	v := f.vaults[ns]
+	out := &v1.ListVaultMembersResponse{KeyEpoch: v.epoch}
+	for u := range v.keys {
+		out.Members = append(out.Members, &v1.VaultMember{UserId: u, PublicKey: f.users[u].GetPublicKey()})
+	}
+	return out, nil
+}
+func (f *fakeAs) RotateNamespaceKey(_ context.Context, ns string, epoch uint32, keys []*v1.NamespaceKey) error {
+	v := f.vaults[ns]
+	if epoch != v.epoch+1 || len(keys) != len(v.keys) {
+		return errors.New("stale or incomplete")
+	}
+	for _, k := range keys {
+		v.keys[k.GetUserId()][epoch] = k.GetWrappedKey()
+	}
+	v.epoch = epoch
+	return nil
+}
+func (f *fakeAs) ListMembers(_ context.Context, ns string) ([]*v1.Member, error) {
+	var out []*v1.Member
+	for u := range f.vaults[ns].keys {
+		for email, id := range f.emails {
+			if id == u {
+				out = append(out, &v1.Member{UserId: u, Email: email})
+			}
+		}
+	}
+	return out, nil
+}
+func (f *fakeAs) RemoveMember(_ context.Context, ns, user string) error {
+	delete(f.vaults[ns].keys, user)
+	return nil
 }
 
 type memStore struct {
@@ -96,7 +146,7 @@ func TestSetupUnlockRecoverAndChangePassphrase(t *testing.T) {
 
 	// A second computer: locked until the passphrase or the recovery key is entered.
 	m2, st2 := manager(f.as("alice", "alice@example.com"))
-	if _, err := m2.VaultKey(ctx, "x"); !errors.Is(err, ErrLocked) {
+	if _, err := m2.VaultKeys(ctx, "x"); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked manager: %v", err)
 	}
 	if err := m2.Unlock(ctx, "wrong passphrase"); err == nil {
@@ -122,7 +172,7 @@ func TestSetupUnlockRecoverAndChangePassphrase(t *testing.T) {
 	if err := m4.Lock(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m4.VaultKey(ctx, "x"); !errors.Is(err, ErrLocked) {
+	if _, err := m4.VaultKeys(ctx, "x"); !errors.Is(err, ErrLocked) {
 		t.Fatal("still unlocked after Lock")
 	}
 }
@@ -141,17 +191,41 @@ func TestVaultKeyIsSharedBySealing(t *testing.T) {
 	if err != nil || folder != "mount" {
 		t.Fatalf("create vault: %v", err)
 	}
-	ak, err := alice.VaultKey(ctx, ns)
+	ak, err := alice.VaultKeys(ctx, ns)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bob.VaultKey(ctx, ns); err == nil {
+	if _, err := bob.VaultKeys(ctx, ns); err == nil {
 		t.Fatal("bob has a key before being granted one")
 	}
 	if err := alice.GrantAccess(ctx, ns, "bob@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if bk, err := bob.VaultKey(ctx, ns); err != nil || bk != ak {
+	if bk, err := bob.VaultKeys(ctx, ns); err != nil || bk.Keys[1] != ak.Keys[1] || bk.Epoch != 1 {
 		t.Fatalf("bob's key: %v", err)
+	}
+
+	// Rotation: the epoch advances and both members open the new key; removing bob and rotating shuts him out
+	// of everything that comes after, while alice still opens the old key.
+	if err := alice.Rotate(ctx, ns); err != nil {
+		t.Fatal(err)
+	}
+	a2, _ := alice.VaultKeys(ctx, ns)
+	b2, err := bob.VaultKeys(ctx, ns)
+	if err != nil || a2.Epoch != 2 || b2.Keys[2] != a2.Keys[2] || a2.Keys[2] == a2.Keys[1] || a2.Keys[1] != ak.Keys[1] || b2.Keys[1] != ak.Keys[1] {
+		t.Fatalf("after rotation: %+v %+v %v", a2, b2, err)
+	}
+	if err := alice.RemoveMember(ctx, ns, "bob@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	a3, err := alice.VaultKeys(ctx, ns)
+	if err != nil || a3.Epoch != 3 || len(a3.Keys) != 3 {
+		t.Fatalf("after removal: %+v %v", a3, err)
+	}
+	if _, err := bob.VaultKeys(ctx, ns); err == nil {
+		t.Fatal("bob still gets keys after being removed")
+	}
+	if err := alice.RemoveMember(ctx, ns, "nobody@example.com"); err == nil {
+		t.Fatal("removed a non-member")
 	}
 }
