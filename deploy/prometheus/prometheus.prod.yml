@@ -1,0 +1,13 @@
+# Production scrape config. Prometheus and Grafana are not published; reach Grafana over an SSH tunnel.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # The API's /metrics (CP9) is only reachable on the compose network; Caddy never proxies it.
+  - job_name: syncvault-api
+    static_configs:
+      - targets: ["server:8080"]
