@@ -113,7 +113,12 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 }
 
 const existingChunks = `-- name: ExistingChunks :many
-SELECT hash FROM chunks WHERE namespace_id = $1 AND hash = ANY ($2::text[])
+WITH touched AS (
+    UPDATE chunks u SET last_referenced_at = now()
+    WHERE u.namespace_id = $1 AND u.hash = ANY ($2::text[]) AND u.ref_count = 0
+    RETURNING 1
+)
+SELECT c.hash FROM chunks c WHERE c.namespace_id = $1 AND c.hash = ANY ($2::text[])
 `
 
 type ExistingChunksParams struct {
@@ -121,6 +126,8 @@ type ExistingChunksParams struct {
 	Hashes      []string
 }
 
+// Also restarts the GC grace period of unreferenced chunks it reports as present, so one that is about to be
+// reused is not swept before the upload that relies on it commits.
 func (q *Queries) ExistingChunks(ctx context.Context, arg ExistingChunksParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, existingChunks, arg.NamespaceID, arg.Hashes)
 	if err != nil {
