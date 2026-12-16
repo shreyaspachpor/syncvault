@@ -17,7 +17,6 @@ import (
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
 	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
-	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	"github.com/shreyaspachpor/syncvault/pkg/merkle"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
@@ -483,7 +482,7 @@ func (e *Engine) fetch(ctx context.Context, plan *v1.GetDownloadPlanResponse, tm
 		var data []byte
 		if loc, ok := reuse[c.GetHash()]; ok && old != nil {
 			buf := make([]byte, loc.Length)
-			if _, err := old.ReadAt(buf, loc.Offset); (err == nil || errors.Is(err, io.EOF)) && hashing.Sum(buf) == want {
+			if _, err := old.ReadAt(buf, loc.Offset); (err == nil || errors.Is(err, io.EOF)) && e.chunkID(buf) == want {
 				data = buf
 			}
 		}
@@ -492,10 +491,10 @@ func (e *Engine) fetch(ctx context.Context, plan *v1.GetDownloadPlanResponse, tm
 			if err := e.retry(ctx, func() (err error) { raw, err = e.api.GetBlob(ctx, c.GetUrl()); return err }); err != nil {
 				return err
 			}
-			if data, err = compress.Decode(raw, c.GetEncoding()); err != nil {
+			if data, err = e.decode(raw, c.GetEncoding()); err != nil {
 				return err
 			}
-			if int64(len(data)) != c.GetLength() || hashing.Sum(data) != want {
+			if int64(len(data)) != c.GetLength() || e.chunkID(data) != want {
 				return fmt.Errorf("chunk %s failed verification", c.GetHash())
 			}
 		}

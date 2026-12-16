@@ -72,6 +72,9 @@ func DeriveKey(passphrase, salt []byte, p KDFParams) (Key, error) {
 // GenerateKeyPair creates a user's X25519 key pair.
 func GenerateKeyPair() (KeyPair, error) { return generateKeyPair(rand.Reader) }
 
+// GenerateKeyPairFrom derives a key pair from r, so tests and the simulator can replay a run exactly.
+func GenerateKeyPairFrom(r io.Reader) (KeyPair, error) { return generateKeyPair(r) }
+
 func generateKeyPair(r io.Reader) (KeyPair, error) {
 	pub, priv, err := box.GenerateKey(r)
 	if err != nil {
