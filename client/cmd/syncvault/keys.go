@@ -15,6 +15,7 @@ import (
 
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
 	"github.com/shreyaspachpor/syncvault/client/internal/vault"
+	"github.com/shreyaspachpor/syncvault/pkg/apierr"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
 
@@ -143,11 +144,18 @@ func vaultCmd(c command, dir string, out io.Writer) error {
 		}
 		for _, f := range list {
 			if f.GetEncrypted() && f.GetRole() == "owner" && strings.EqualFold(f.GetMountName(), c.args[1]) {
-				if err := m.GrantAccess(ctx, f.GetNamespaceId(), c.args[2]); err != nil {
-					return err
-				}
-				if err := cl.ShareFolder(ctx, f.GetMountId(), &v1.Invite{Email: c.args[2], Role: c.role}); err != nil {
-					return err
+				// A rotation between sealing and inviting makes the invite fail as stale: seal the new key and retry.
+				for attempt := 0; ; attempt++ {
+					if err := m.GrantAccess(ctx, f.GetNamespaceId(), c.args[2]); err != nil {
+						return err
+					}
+					err := cl.ShareFolder(ctx, f.GetMountId(), &v1.Invite{Email: c.args[2], Role: c.role})
+					if err == nil {
+						break
+					}
+					if attempt >= 3 || apierr.Reason(err) != v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH {
+						return err
+					}
 				}
 				_, _ = fmt.Fprintf(out, "Shared %q with %s as %s.\n", f.GetMountName(), c.args[2], c.role)
 				return nil

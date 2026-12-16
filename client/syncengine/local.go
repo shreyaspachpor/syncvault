@@ -204,7 +204,20 @@ func (e *Engine) epochOf(chunks []chunkInfo) uint32 {
 // the error surfaces instead of looping.
 func (e *Engine) vaultMoved(ctx context.Context, err error, used uint32) bool {
 	v := e.cfg.Vault
-	if v == nil || apierr.Reason(err) != v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH {
+	if v == nil {
+		return false
+	}
+	switch apierr.Reason(err) {
+	case v1.ErrorReason_ERROR_REASON_ROTATION_REQUIRED:
+		// A member left: rotate (a no-op if someone else just did), then redo the upload under the new key. A
+		// locked or read-only client cannot, and the error surfaces so the upload is retried later.
+		if v.Rotate == nil || e.cfg.ReadOnly || v.Rotate(ctx) != nil {
+			return false
+		}
+		_, rerr := v.refresh(ctx)
+		return rerr == nil
+	case v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH:
+	default:
 		return false
 	}
 	if _, rerr := v.refresh(ctx); rerr != nil {

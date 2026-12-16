@@ -93,6 +93,11 @@ type VaultKeys interface {
 	VaultKeys(ctx context.Context, namespace string) (VaultKeyset, error)
 }
 
+// VaultRotator is implemented by a VaultKeys that can also rotate a vault's key when a member has left.
+type VaultRotator interface {
+	RotateIfRequired(ctx context.Context, namespace string) error
+}
+
 // Status is what the tray shows.
 type Status struct {
 	State    string // synced | syncing | paused | offline | error

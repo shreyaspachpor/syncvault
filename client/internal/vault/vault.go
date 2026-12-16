@@ -191,7 +191,7 @@ func (m *Manager) VaultKeys(ctx context.Context, ns string) (syncengine.VaultKey
 	if !res.GetEncrypted() {
 		return syncengine.VaultKeyset{}, errors.New("not a vault")
 	}
-	set := syncengine.VaultKeyset{Epoch: res.GetKeyEpoch(), Keys: map[uint32]crypto.Key{}}
+	set := syncengine.VaultKeyset{Epoch: res.GetKeyEpoch(), Keys: map[uint32]crypto.Key{}, RotationRequired: res.GetRotationRequired()}
 	for _, k := range res.GetKeys() {
 		key, err := crypto.OpenVaultKey(kp, k.GetWrappedKey())
 		if err != nil {
@@ -264,10 +264,18 @@ func publicKey(b []byte) (crypto.Key, error) {
 // Rotate starts a new key epoch for vault ns: a fresh random key sealed to every current member. Content
 // uploaded from now on is encrypted under it; older files stay readable with their epoch's key (ADR 0012). It
 // retries when the member list changes or someone else rotates at the same moment. Needs owner or editor rights.
-func (m *Manager) Rotate(ctx context.Context, ns string) error {
+func (m *Manager) Rotate(ctx context.Context, ns string) error { return m.rotate(ctx, ns, false) }
+
+// RotateIfRequired rotates only while a member's departure still owes a rotation; when someone else already
+// rotated it does nothing. It implements syncengine.VaultRotator.
+func (m *Manager) RotateIfRequired(ctx context.Context, ns string) error {
+	return m.rotate(ctx, ns, true)
+}
+
+func (m *Manager) rotate(ctx context.Context, ns string, onlyIfRequired bool) error {
 	var err error
 	for range 4 {
-		if err = m.rotateOnce(ctx, ns); apierr.Reason(err) != v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH &&
+		if err = m.rotateOnce(ctx, ns, onlyIfRequired); apierr.Reason(err) != v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH &&
 			connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			return err
 		}
@@ -275,13 +283,16 @@ func (m *Manager) Rotate(ctx context.Context, ns string) error {
 	return err
 }
 
-func (m *Manager) rotateOnce(ctx context.Context, ns string) error {
+func (m *Manager) rotateOnce(ctx context.Context, ns string, onlyIfRequired bool) error {
 	if _, err := m.keyPair(ctx); err != nil { // locked: fail before touching the server
 		return err
 	}
 	res, err := m.Server.ListVaultMembers(ctx, ns)
 	if err != nil {
 		return err
+	}
+	if onlyIfRequired && !res.GetRotationRequired() {
+		return nil
 	}
 	vk, err := crypto.NewVaultKey()
 	if err != nil {

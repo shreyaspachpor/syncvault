@@ -376,6 +376,14 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 			return fmt.Errorf("vault is locked: %w", err)
 		}
 		vault = NewVault(ns, set, refresh)
+		if rot, ok := vk.(VaultRotator); ok && !s.readOnly(ns) {
+			vault.Rotate = func(ctx context.Context) error { return rot.RotateIfRequired(ctx, ns) }
+			if set.RotationRequired { // a member left while we were away: rotate now, not at the first upload
+				if err := vault.Rotate(ctx); err == nil {
+					_, _ = vault.refresh(ctx)
+				}
+			}
+		}
 	}
 	fsys := s.root.fs
 	abs := s.root.abs(m.Path)
