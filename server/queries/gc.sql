@@ -86,13 +86,22 @@ FROM chunks c
 JOIN (SELECT unnest(sqlc.arg(namespaces)::uuid[]) AS namespace_id, unnest(sqlc.arg(hashes)::text[]) AS hash) k
   ON k.namespace_id = c.namespace_id AND k.hash = c.hash;
 
--- name: ScrubSample :many
--- A random sample of live chunks. Encrypted namespaces are skipped: their hashes are keyed (CP11).
+-- name: ScrubBatch :many
+-- The next live chunks after the cursor in primary-key order (no sort, no random()). Encrypted namespaces are
+-- skipped: their hashes are keyed (CP11).
 SELECT c.namespace_id, c.hash, c.storage_key, c.size, c.encoding
 FROM chunks c JOIN namespaces n ON n.id = c.namespace_id
-WHERE c.ref_count > 0 AND NOT n.encrypted
-ORDER BY random()
+WHERE (c.namespace_id, c.hash) > (sqlc.arg(after_namespace)::uuid, sqlc.arg(after_hash)::text)
+  AND c.ref_count > 0 AND NOT n.encrypted
+ORDER BY c.namespace_id, c.hash
 LIMIT sqlc.arg(sample);
+
+-- name: GetGCCursor :one
+SELECT COALESCE((SELECT position FROM gc_cursors WHERE name = sqlc.arg(name)), '')::text;
+
+-- name: SetGCCursor :exec
+INSERT INTO gc_cursors (name, position) VALUES (sqlc.arg(name), sqlc.arg(position))
+ON CONFLICT (name) DO UPDATE SET position = EXCLUDED.position, updated_at = now();
 
 -- name: ChunkStats :one
 SELECT count(*)::bigint AS chunks,

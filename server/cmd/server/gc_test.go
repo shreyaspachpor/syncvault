@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -328,5 +330,102 @@ func TestCommitFailsWhenGCTookAReportedChunk(t *testing.T) {
 		if !objectExists(t, k) {
 			t.Fatalf("committed chunk %s has no object", k)
 		}
+	}
+}
+
+func gcCursor(t *testing.T, name string) string {
+	t.Helper()
+	var pos string
+	if err := pool.QueryRow(t.Context(), `SELECT COALESCE((SELECT position FROM gc_cursors WHERE name = $1), '')`, name).Scan(&pos); err != nil {
+		t.Fatal(err)
+	}
+	return pos
+}
+
+func resetCursor(t *testing.T, name string) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `DELETE FROM gc_cursors WHERE name = $1`, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Orphan cleanup walks the bucket a page at a time and resumes where the last run stopped.
+func TestOrphanCleanupPagesAcrossRuns(t *testing.T) {
+	tok, ns := user(t)
+	doUpload(t, tok, upload{name: "keep.bin"}, randomData(1<<20, 7))
+	live := chunkKeys(t, ns)[0]
+	var orphans []string
+	for i := range 7 {
+		k := ns + "/ab/" + fmt.Sprintf("ab%062x", i)
+		if err := testBlob.Copy(t.Context(), live, k); err != nil {
+			t.Fatal(err)
+		}
+		orphans = append(orphans, k)
+	}
+	resetCursor(t, "orphans")
+	t.Cleanup(func() { resetCursor(t, "orphans") })
+
+	g := newGC(time.Now().Add(49 * time.Hour))
+	g.Batch, g.OrphanPages = 3, 1
+	if _, err := g.Orphans(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if gcCursor(t, "orphans") == "" {
+		t.Fatal("one 3-key page should not reach the end of the bucket; cursor is empty")
+	}
+	left := func() (n int) {
+		for _, k := range orphans {
+			if objectExists(t, k) {
+				n++
+			}
+		}
+		return n
+	}
+	if left() < 4 {
+		t.Fatalf("a 3-key page removed %d orphans", 7-left())
+	}
+	passes := 0
+	for gcCursor(t, "orphans") != "" {
+		if passes++; passes > 1000 {
+			t.Fatal("the cursor never reached the end of the bucket")
+		}
+		if _, err := g.Orphans(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left() != 0 || !objectExists(t, live) {
+		t.Fatalf("after a full pass %d orphans remain, live object present: %v", left(), objectExists(t, live))
+	}
+}
+
+// The scrubber walks the chunks table in key order across runs and covers every live chunk once per pass.
+func TestScrubWalksTableAcrossRuns(t *testing.T) {
+	tok, _ := user(t)
+	doUpload(t, tok, upload{name: "w.bin"}, randomData(6<<20, 8))
+	resetCursor(t, "scrub")
+	t.Cleanup(func() { resetCursor(t, "scrub") })
+	var live int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM chunks c JOIN namespaces n ON n.id = c.namespace_id WHERE c.ref_count > 0 AND NOT n.encrypted`).Scan(&live); err != nil || live < 3 {
+		t.Fatalf("live chunks %d: %v", live, err)
+	}
+	g := newGC(time.Time{})
+	g.ScrubSample = 2
+	first, err := g.Scrub(t.Context())
+	if err != nil || first.Checked != 2 || gcCursor(t, "scrub") == "" {
+		t.Fatalf("first run %+v cursor %q: %v", first, gcCursor(t, "scrub"), err)
+	}
+	total := first.Checked
+	for runs := 0; gcCursor(t, "scrub") != ""; runs++ {
+		if runs > live {
+			t.Fatal("the scrub cursor never wrapped")
+		}
+		r, err := g.Scrub(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += r.Checked
+	}
+	if total != live {
+		t.Fatalf("one pass checked %d chunks, want %d", total, live)
 	}
 }

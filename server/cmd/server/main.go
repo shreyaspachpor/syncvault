@@ -88,7 +88,7 @@ func run(log *slog.Logger) error {
 
 	go retention.Run(ctx, pool, vk, log, cfg.RetentionInterval)
 	// Keep GC_GRACE at or above the 24h upload-session lifetime, or a slow commit can race a sweep.
-	(&gc.GC{Pool: pool, Blob: blob, Log: log, Grace: cfg.GCGrace, OrphanAge: cfg.GCOrphanAge, ScrubSample: cfg.ScrubSample}).Run(ctx, gc.Schedule{
+	(&gc.GC{Pool: pool, Blob: blob, Log: log, Grace: cfg.GCGrace, OrphanAge: cfg.GCOrphanAge, ScrubSample: cfg.ScrubSample, OrphanPages: cfg.GCOrphanPages}).Run(ctx, gc.Schedule{
 		Sweep: cfg.GCSweepInterval, MarkSweep: cfg.GCMarkSweepInterval, Orphans: cfg.GCOrphanInterval, Scrub: cfg.ScrubInterval,
 	})
 

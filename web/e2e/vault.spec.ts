@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PASSWORD, signUpWithPassword } from './helpers'
 
@@ -343,4 +344,95 @@ test('rotate a vault key, upload from a stale tab, and remove a member', async (
     return { epoch: k.keyEpoch, required: k.rotationRequired }
   }, ns)
   expect(state).toEqual({ epoch: 4, required: false })
+})
+
+// CP11 gap: big vault files stream to a file chosen with showSaveFilePicker instead of being held in memory.
+// Playwright cannot drive the native picker, so a stand-in handle records what the page writes; the decrypt
+// pipeline, ordering and integrity checks are the real ones. The picker UI itself is not covered.
+test('a multi-chunk vault file streams to a picked file, byte-identical', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await signUpWithPassword(page)
+  await setUpEncryption(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New vault' }).click()
+  await page.getByLabel('Vault name').fill('Big')
+  await page.getByRole('button', { name: 'Create vault' }).click()
+  await row(page, 'Big').getByRole('link', { name: 'Big' }).click()
+  // Wait for the vault page itself, or the file can land on the outgoing page's input and be dropped.
+  await expect(page.getByText(/End-to-end encrypted vault/)).toBeVisible()
+
+  const big = randomBytes(9 << 20) // several chunks
+  await page.getByLabel('Upload files').setInputFiles({
+    name: 'big.bin',
+    mimeType: 'application/octet-stream',
+    buffer: big,
+  })
+  await expect(row(page, 'big.bin')).toBeVisible({ timeout: 60_000 })
+
+  await page.evaluate(async () => {
+    const dl = await import('/src/upload/download.ts')
+    dl.limits.streamMin = 1 // stream every vault file
+    const w = window as unknown as Record<string, unknown>
+    w.__saved = { name: '', sizes: [] as number[], closed: false, hash: null }
+    const hasher: Uint8Array[] = []
+    w.showSaveFilePicker = async ({
+      suggestedName,
+    }: {
+      suggestedName: string
+    }) => {
+      const saved = w.__saved as {
+        name: string
+        sizes: number[]
+        closed: boolean
+      }
+      saved.name = suggestedName
+      return {
+        createWritable: async () => ({
+          write: async (d: Uint8Array) => {
+            saved.sizes.push(d.length)
+            hasher.push(d.slice())
+          },
+          close: async () => {
+            saved.closed = true
+            const all = new Blob(hasher as BlobPart[])
+            const digest = await crypto.subtle.digest(
+              'SHA-256',
+              await all.arrayBuffer(),
+            )
+            ;(saved as Record<string, unknown>).hash = Array.from(
+              new Uint8Array(digest),
+              (b) => b.toString(16).padStart(2, '0'),
+            ).join('')
+          },
+          abort: async () => {},
+        }),
+      }
+    }
+  })
+
+  await row(page, 'big.bin').getByLabel('Select big.bin').check()
+  await page.getByRole('button', { name: 'Download' }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __saved: { closed: boolean } }).__saved
+            .closed,
+      ),
+    )
+    .toBe(true)
+  const saved = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __saved: { name: string; sizes: number[]; hash: string }
+        }
+      ).__saved,
+  )
+  expect(saved.name).toBe('big.bin')
+  expect(saved.sizes.length).toBeGreaterThan(1)
+  expect(saved.sizes.reduce((a, b) => a + b, 0)).toBe(big.length)
+  expect(saved.hash).toBe(createHash('sha256').update(big).digest('hex'))
 })
