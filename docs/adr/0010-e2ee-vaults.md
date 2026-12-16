@@ -15,7 +15,7 @@ The spec's "End-to-end encryption (opt-in vaults)" fixes the shape: a vault is a
 - **Passphrase wrapping.** Argon2id with 64 MiB, 3 passes by default (libsodium's "moderate" 256 MiB is too heavy for phone browsers), a 16-byte salt and the parameters stored as JSON next to the wrapped key so they can be raised later. The derived key seals the private key with the associated data `syncvault/v1/private-key`.
 - **Recovery key.** 32 random bytes plus a 2-byte BLAKE3 checksum, base32 in dashed groups of four. It seals a second copy of the private key (`user_keys.recovery_encrypted_private_key`). It is generated and shown once, on the client, and never sent anywhere. Typing it into "unlock" works in place of the passphrase; `ChangePassphrase` then re-wraps the same private key under a new passphrase. The UI and CLI say plainly that losing both means the data cannot be recovered.
 - **Vault key.** Random 32 bytes, sealed to each member's public key into `namespace_keys`. A new vault is a `shared` namespace with `encrypted = true`, and its mount folder sits at the top of the owner's root exactly like a share's mount (ADR 0008), so listing, renaming, change streams and one-engine-per-mount on the desktop all work unchanged.
-- **No key rotation.** The vault key never changes. Removing a member deletes their `namespace_keys` row and their access to the API and bucket URLs, but cannot take back a key they already decrypted. Rotating means creating a new vault and moving the files by hand. This is the usual limit of a design without a re-encryption service, and the UI says so when sharing.
+- **No key rotation (superseded by [ADR 0012](0012-vault-key-rotation.md)).** As first built, the vault key never changed. Removing a member deletes their key rows and their access to the API and bucket URLs, but cannot take back a key they already decrypted; ADR 0012 adds key epochs so content added after a removal uses a new key.
 
 ### Chunks
 
@@ -64,4 +64,4 @@ File and folder names, the tree shape, sizes (to within the encryption overhead)
 - Vault users give up server-side search of contents, previews, public links, compression, cross-vault dedup and server-assisted recovery.
 - The server stays simple: it checks sizes and membership and never touches a key. The risk moves to clients, which is why the formats are pinned by shared vectors.
 - Trashed or old versions of vault files stay readable with the same key; nothing about versions changes.
-- Not done: key rotation, key fingerprints for verifying a recipient, encrypted names, vault public links, desktop UI for unlocking beyond the CLI.
+- Not done: key fingerprints for verifying a recipient, encrypted names, vault public links, desktop UI for unlocking beyond the CLI.

@@ -206,7 +206,7 @@ All IDs are UUIDv7 from PostgreSQL 18's uuidv7() unless noted; every table has `
 | `device_cursors` | `device_id`, `namespace_id`, `last_seq` | Where each device has read up to |
 | `public_links` | `id`, `token_hash`, `file_id`, `created_by`, `password_hash` (nullable), `expires_at`, `max_downloads`, `download_count`, `revoked_at` | Token itself is shown once and never stored in plain text |
 | `user_keys` | `user_id`, `public_key`, `encrypted_private_key`, `kdf_salt`, `kdf_params`, `recovery_encrypted_private_key` | E2EE checkpoint only (migration 00020) |
-| `namespace_keys` | `namespace_id`, `user_id`, `wrapped_key` | E2EE: namespace key sealed to each member's public key |
+| `namespace_keys` | `namespace_id`, `user_id`, `epoch`, `wrapped_key` | E2EE: one sealed copy of each key epoch's vault key per member (migration 00021, ADR 0012); `namespaces.key_epoch` is the current epoch |
 
 ### Object storage layout (SeaweedFS, S3 API)
 
@@ -308,7 +308,7 @@ The API is a set of ConnectRPC services in `pkg/proto/syncvault/v1/*.proto`, gen
 | `ShareService` | `ShareFolder`, `ListMembers`, `UpdateMemberRole`, `RemoveMember`, `ListSharedWithMe`, `LeaveShare` | Owner-only actions are checked server-side |
 | `LinkService` | `CreateLink`, `ListLinks`, `RevokeLink` | The token is returned once, at creation |
 | `AccountService` | `GetUsage`, `UpdateProfile`, `DeleteAccount` | `GetUsage` returns used and quota bytes |
-| `KeyService` (E2EE) | `SetupKeys`, `GetMyKeys`, `ChangePassphrase`, `GetPublicKey`, `CreateVault`, `PutNamespaceKeys`, `GetNamespaceKey` | Server stores only public keys and wrapped secrets |
+| `KeyService` (E2EE) | `SetupKeys`, `GetMyKeys`, `ChangePassphrase`, `GetPublicKey`, `CreateVault`, `PutNamespaceKeys`, `GetNamespaceKey`, `RotateNamespaceKey`, `ListVaultMembers` | Server stores only public keys and wrapped secrets; rotation per ADR 0012 |
 | `SearchService` (stretch) | `SemanticSearch` | pgvector similarity over file embeddings |
 
 ### Plain HTTP routes
@@ -435,12 +435,12 @@ Every request is authorised against namespace membership before it touches data,
 A vault is a namespace marked `encrypted`: the server stores only ciphertext and never sees file contents, chunk hashes of plaintext, or (stretch) file names.
 
 1. **Keys:** each user has an X25519 key pair. The private key is encrypted with a key derived from the user's passphrase through Argon2id and stored on the server, so any of their devices can unlock it.
-2. **Vault key:** each vault has a random 256-bit key, sealed to every member's public key and stored in `namespace_keys`.
+2. **Vault key:** each vault has a random 256-bit key per key epoch, sealed to every member's public key and stored in `namespace_keys`. Rotation (on member removal or on demand, by an owner or editor's client) starts a new epoch with a new key sealed to every current member; the server rejects uploads under an older epoch, and old content stays readable by members who keep the old keys (lazy rotation, ADR 0012).
 3. **Chunks:** each chunk is encrypted with XChaCha20-Poly1305 under the vault key with a synthetic nonce (a keyed BLAKE3 of the chunk ID, so re-encoding a chunk gives the same bytes; ADR 0010). Vault chunks are stored raw, never compressed, at plaintext size + 40 bytes. Its ID is BLAKE3 keyed with the vault key, so dedup still works inside the vault without revealing plaintext hashes.
 4. **Sharing a vault:** the owner's client seals the vault key to the new member's public key; the server never handles the plain key.
 5. **Recovery:** a recovery key is shown once at setup. Losing both the passphrase and the recovery key means the data cannot be recovered, and the UI says so plainly.
 6. **Trade-off to document in an ADR:** vault chunks never deduplicate across vaults or users, which is the price of the server learning nothing (ADR 0010).
-7. **Refusals:** public links on a vault, and moves between a vault and another namespace, are refused; removing a member does not rotate the key.
+7. **Refusals:** public links on a vault, and moves between a vault and another namespace, are refused; a member who already held a key can still decrypt content from before their removal (rotation protects content added afterwards).
 
 ## Quality targets, testing and observability
 

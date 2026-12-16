@@ -367,7 +367,7 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 - Chunk nonce is synthetic (keyed BLAKE3 of the chunk ID), not random: clients re-encode chunks at upload time and must reproduce the bytes whose SHA-256 was announced. The spec said "random nonce".
 - Vault chunks are never compressed (size side channel) and never deduplicate across vaults or users.
-- No key rotation: removing a member deletes their key row but cannot revoke what they already decrypted.
+- Removing a member deletes their key rows but cannot revoke what they already decrypted (key rotation was added afterwards; see the "Vault key rotation" entry).
 - File names, sizes, tree and chunk equality inside a vault stay visible to the server.
 - Public links on a vault and moves into or out of one are refused.
 - Argon2id defaults to 64 MiB, 3 passes so phone browsers cope.
@@ -384,3 +384,29 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Benchmarks:** none new. A vault chunk costs 40 bytes over its size; Argon2id unlock takes about a second in the browser.
 
+## Vault key rotation (2026-12-16)
+
+**Built**
+
+- Key epochs (ADR 0012, migration 00021). `namespaces.key_epoch` is the current epoch; `namespace_keys` holds a sealed key per (vault, member, epoch); `upload_sessions.key_epoch` records what an upload encrypted under.
+- `KeyService.RotateNamespaceKey` (owner or editor; the new key must be sealed to every current member and nobody else, else `FAILED_PRECONDITION`; compare-and-set on the epoch, `STALE_KEY_EPOCH` when someone else rotated first) and `ListVaultMembers` (member public keys to seal to). `GetNamespaceKey` returns the current epoch and the caller's key for every epoch; `PutNamespaceKeys` takes an epoch per key; `ShareFolder` on a vault needs the invitee's key at the current epoch.
+- `StartUpload.key_epoch` must be the current epoch, and is checked again at commit under a row lock, so nothing is committed under an old epoch after a rotation (`STALE_KEY_EPOCH`). New `pkg/apierr` reads and writes error reasons for clients.
+- Desktop: the engine keeps a keyset per vault, decrypts a chunk under whichever epoch fits, encrypts new chunks under the current one, and on `STALE_KEY_EPOCH` or an unreadable chunk fetches the keys again and redoes the work. `syncvault vault rotate <name>` and `vault remove <name> <email>` (remove plus rotate); `vault share` seals every epoch for the invitee.
+- Web: keyring per vault with epoch-aware download and upload (a stale tab is refused once and redoes the upload under the new key); "Rotate key" in the share dialog; removing a vault member also rotates.
+- Tests: `TestVaultKeyRotation` (rights, every-member rule, wrong epoch, lost race, removed member has no key rows, old content still readable by remaining members, old-epoch uploads and a session begun before the rotation refused, new content unreadable with the old key, late member gets all epochs), `TestNoPlaintextInDatabaseOrBucket` now also rotates and uploads under epoch 2, `TestVaultKeyRotationOnDesktop` (removal and rotation while two desktops sync, a later member reads both epochs, the removed member's old key opens only old content, rotation by an editor), a `vault.Manager` unit test, simulator rotations in even seeds (the run fails when the engine's refresh is disabled), and Playwright (rotate, upload from a stale tab, remove a member).
+
+**Decisions for your review** (details in ADR 0012)
+
+- Lazy rotation: nothing is re-encrypted. A removed member keeps what they could already decrypt; new content is under a key they never had.
+- Chunks carry no epoch marker; readers try their keys newest first and the AEAD tag picks the right one. Format and sizes unchanged.
+- New epoch means new chunk IDs, so a touched file is stored again after a rotation and dedup against the old epoch is lost; untouched files are not re-uploaded.
+- The server does not force a rotation after a removal or a member leaving. Owner and editors can rotate on demand; the removal flows in the web UI and CLI do remove plus rotate.
+- Rotation needs the caller to be unlocked and every member to have encryption keys (always true for a vault member).
+
+**Known gaps**
+
+- Between a removal and the rotation (or if a member leaves on their own) the vault keeps using the old key; nothing prompts the owner to rotate after a member leaves.
+- Rotating while someone is being invited can leave the new member without the newest key until the next rotation or until the owner shares again.
+- A desktop that is locked cannot rotate; the daemon never rotates on its own.
+- Old versions and trash keep their old-epoch chunks; they are unreadable to anyone who lacks that epoch's key, but removed members still hold it.
+- Desktop and web pick up a rotation lazily (on a refused upload or an unreadable chunk), not by a live notification.

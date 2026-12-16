@@ -199,3 +199,100 @@ test('create a vault, upload and download encrypted, recover, and share it', asy
   await expect(owner.getByText('It is locked.')).toBeHidden()
   void PASSWORD
 })
+
+// Key rotation (ADR 0012): rotate on demand, keep uploading from a tab that has not heard of it, then remove a
+// member, which rotates again.
+test('rotate a vault key, upload from a stale tab, and remove a member', async ({
+  browser,
+  page: owner,
+}) => {
+  test.setTimeout(120_000) // two sign-ups, two Argon2id setups and a dozen transfers
+  await signUpWithPassword(owner)
+  const memberContext = await browser.newContext()
+  const member = await memberContext.newPage()
+  const memberEmail = await signUpWithPassword(member)
+  await setUpEncryption(owner)
+  await setUpEncryption(member)
+
+  await owner.goto('/')
+  await owner.getByRole('button', { name: 'New vault' }).click()
+  await owner.getByLabel('Vault name').fill('Rotating')
+  await owner.getByRole('button', { name: 'Create vault' }).click()
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  const upload = async (page: Page, name: string, text: string) => {
+    await page.getByLabel('Upload files').setInputFiles({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(text),
+    })
+    await expect(row(page, name)).toBeVisible({ timeout: 20_000 })
+  }
+  const download = async (page: Page, name: string) => {
+    await row(page, name).getByLabel(`Select ${name}`).check()
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download' }).click(),
+    ])
+    await row(page, name).getByLabel(`Select ${name}`).dispatchEvent('click')
+    return readFileSync((await dl.path())!, 'utf8')
+  }
+  await upload(owner, 'old.txt', `${CANARY} epoch one`)
+
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByLabel('Select Rotating').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = owner.getByRole('dialog')
+  await dialog.getByLabel('Email').fill(memberEmail)
+  await dialog.getByLabel('Role').selectOption('editor')
+  await dialog.getByRole('button', { name: 'Invite' }).click()
+  await expect(
+    dialog.getByRole('listitem', { name: memberEmail }),
+  ).toBeVisible()
+
+  // The member opens the vault, which caches the epoch-1 key in that tab.
+  await member.goto('/shared')
+  await member.getByRole('link', { name: 'Rotating' }).click()
+  expect(await download(member, 'old.txt')).toBe(`${CANARY} epoch one`)
+
+  // The owner rotates on demand.
+  await dialog.getByRole('button', { name: 'Rotate key' }).click()
+  await expect(dialog.getByText(/Key rotated/)).toBeVisible()
+
+  // The member's tab still holds epoch 1: the upload is refused once, then redone under the new key.
+  const puts: Buffer[] = []
+  member.on('request', (r) => {
+    if (r.method() === 'PUT' && r.postDataBuffer())
+      puts.push(r.postDataBuffer()!)
+  })
+  await upload(member, 'fresh.txt', `${CANARY} epoch two`)
+  expect(puts.length).toBeGreaterThan(0)
+  for (const p of puts) expect(p.includes(CANARY)).toBe(false)
+  expect(await download(member, 'old.txt')).toBe(`${CANARY} epoch one`)
+  expect(await download(member, 'fresh.txt')).toBe(`${CANARY} epoch two`)
+
+  // The owner (who rotated, so is current) reads both; a reload of the owner's tab gets every epoch's key.
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  expect(await download(owner, 'old.txt')).toBe(`${CANARY} epoch one`)
+  expect(await download(owner, 'fresh.txt')).toBe(`${CANARY} epoch two`)
+
+  // Removing the member rotates again; the owner keeps working and the member loses the vault.
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByLabel('Select Rotating').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  await owner
+    .getByRole('dialog')
+    .getByRole('button', { name: `Remove ${memberEmail}` })
+    .click()
+  await expect(
+    owner.getByRole('dialog').getByRole('listitem', { name: memberEmail }),
+  ).toBeHidden()
+  await owner.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await upload(owner, 'after.txt', `${CANARY} epoch three`)
+  expect(await download(owner, 'after.txt')).toBe(`${CANARY} epoch three`)
+  expect(await download(owner, 'old.txt')).toBe(`${CANARY} epoch one`)
+  await member.goto('/shared')
+  await expect(member.getByRole('link', { name: 'Rotating' })).toBeHidden()
+})
