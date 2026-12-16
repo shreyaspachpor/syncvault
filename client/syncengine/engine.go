@@ -142,7 +142,7 @@ type Engine struct {
 	remoteSeq    int64            // newest seq the stream announced for this engine's namespace
 	announced    map[string]int64 // newest seq the stream announced, per namespace
 	ownNS        string           // this engine's namespace id, once a pulled change has shown it
-	pulledSeq    int64 // newest seq applied
+	pulledSeq    int64            // newest seq applied
 	remoteDirty  bool
 	needScan     bool
 	needResync   bool
@@ -358,6 +358,7 @@ func (e *Engine) notifyStream(ns string, seq int64) {
 	}
 }
 
+// NotifyRemote records that the server has reached seq, so the engine pulls if it is behind.
 func (e *Engine) NotifyRemote(seq int64) {
 	e.mu.Lock()
 	e.remoteSeq = max(e.remoteSeq, seq)
