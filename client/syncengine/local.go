@@ -20,6 +20,7 @@ import (
 
 	"github.com/shreyaspachpor/syncvault/client/internal/scanner"
 	"github.com/shreyaspachpor/syncvault/client/localdb"
+	"github.com/shreyaspachpor/syncvault/pkg/apierr"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
@@ -169,12 +170,66 @@ type chunkInfo struct {
 	off    int64
 	n      int
 	enc    string
+	epoch  uint32 // the vault key epoch it was encrypted under; 0 outside a vault
 	stored int64
 	sum    string // base64 SHA-256 of the stored bytes
 }
 
 // hashFile chunks a file the way every client does: FastCDC, zstd when it saves 5%, SHA-256 of what is stored.
 func (e *Engine) hashFile(name string) ([]chunkInfo, hashing.Hash, error) {
+	var epoch uint32
+	if v := e.cfg.Vault; v != nil {
+		epoch = v.snapshot().Epoch // one key for the whole file, even if a rotation lands meanwhile
+	}
+	return e.hashFileAt(name, epoch)
+}
+
+// epochOf is the vault key epoch a file's chunks were encrypted under; 0 outside a vault.
+func (e *Engine) epochOf(chunks []chunkInfo) uint32 {
+	if len(chunks) > 0 {
+		return chunks[0].epoch
+	}
+	if v := e.cfg.Vault; v != nil {
+		return v.snapshot().Epoch
+	}
+	return 0
+}
+
+// vaultMoved is true when err says the vault key was rotated and, after fetching the keys again, the current
+// epoch is no longer used: the caller then redoes its work with the new key. Without new keys it is false, so
+// the error surfaces instead of looping.
+func (e *Engine) vaultMoved(ctx context.Context, err error, used uint32) bool {
+	v := e.cfg.Vault
+	if v == nil || apierr.Reason(err) != v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH {
+		return false
+	}
+	if _, rerr := v.refresh(ctx); rerr != nil {
+		return false
+	}
+	return v.snapshot().Epoch != used
+}
+
+// sameContent reports whether the file at name has the content hash want under any epoch's key.
+func (e *Engine) sameContent(name, want string) (hashing.Hash, bool, error) {
+	var epochs []uint32
+	if v := e.cfg.Vault; v != nil {
+		for ep := range v.snapshot().Keys {
+			epochs = append(epochs, ep)
+		}
+	} else {
+		epochs = []uint32{0}
+	}
+	var h hashing.Hash
+	for _, ep := range epochs {
+		_, h, err := e.hashFileAt(name, ep)
+		if err != nil || h.String() == want {
+			return h, err == nil, err
+		}
+	}
+	return h, false, nil
+}
+
+func (e *Engine) hashFileAt(name string, epoch uint32) ([]chunkInfo, hashing.Hash, error) {
 	f, err := e.fs.Open(name)
 	if err != nil {
 		return nil, hashing.Hash{}, err
@@ -191,10 +246,10 @@ func (e *Engine) hashFile(name string) ([]chunkInfo, hashing.Hash, error) {
 		if err != nil {
 			return nil, hashing.Hash{}, err
 		}
-		ch.Hash = e.chunkID(data)
-		body, enc := e.encode(data)
+		ch.Hash = e.idAt(data, epoch)
+		body, enc := e.encode(data, epoch)
 		sum := sha256.Sum256(body)
-		out = append(out, chunkInfo{hash: ch.Hash, off: ch.Offset, n: ch.Length, enc: enc, stored: int64(len(body)),
+		out = append(out, chunkInfo{hash: ch.Hash, off: ch.Offset, n: ch.Length, enc: enc, epoch: epoch, stored: int64(len(body)),
 			sum: base64.StdEncoding.EncodeToString(sum[:])})
 		cs = append(cs, ch)
 	}
@@ -231,7 +286,7 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 		if err != nil {
 			return err
 		}
-		req := &v1.StartUploadRequest{ParentId: parentID, Name: path.Base(p), Size: size}
+		req := &v1.StartUploadRequest{ParentId: parentID, Name: path.Base(p), Size: size, KeyEpoch: e.epochOf(chunks)}
 		if known {
 			req.FileId, req.BaseVersion = ent.FileID, ent.Version
 		}
@@ -240,6 +295,9 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 				StoredSize: c.stored, ChecksumSha256: c.sum})
 		}
 		res, err := e.api.StartUpload(ctx, req)
+		if e.vaultMoved(ctx, err, req.GetKeyEpoch()) { // rotated since we chunked: chunk again under the new key
+			return e.upload(ctx, p, st, ent, known)
+		}
 		if err != nil {
 			return err
 		}
@@ -252,6 +310,10 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 		return err
 	}
 	res, err := e.api.CommitUpload(ctx, sid)
+	if e.vaultMoved(ctx, err, e.epochOf(chunks)) { // rotated while this session was open
+		_ = e.db.DeleteUpload(p)
+		return e.upload(ctx, p, st, ent, known)
+	}
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition && known {
 		// Deleted on the server meanwhile: the local edit survives as a new file (CP7 restores the old one instead).
 		_ = e.db.DeleteUpload(p)
@@ -347,10 +409,10 @@ func (e *Engine) putChunks(ctx context.Context, name string, chunks []chunkInfo,
 		if _, err := f.ReadAt(buf, c.off); err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		if e.chunkID(buf) != c.hash {
+		if e.idAt(buf, c.epoch) != c.hash {
 			return errChangedWhileReading
 		}
-		body, _ := e.encode(buf) // deterministic: the same bytes and encoding as in StartUpload
+		body, _ := e.encode(buf, c.epoch) // deterministic: the same bytes and encoding as in StartUpload
 		return e.retry(ctx, func() error { return e.api.PutBlob(ctx, m.GetUrl(), m.GetHeaders(), body) })
 	})
 }

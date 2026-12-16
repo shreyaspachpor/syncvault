@@ -72,7 +72,10 @@ type world struct {
 	writes  int
 	pending map[string]int // content hash -> devices still holding it as their latest unsynced local write
 	ctx     context.Context
-	vault   *crypto.Key // set for the seeds that run a vault (every second seed): the namespace is end-to-end encrypted
+	keys    []crypto.Key // set for the seeds that run a vault (every second seed): the namespace is end-to-end encrypted; one key per epoch
+	krng    *rand.Rand   // a separate stream for keys, so choosing a vault or rotating does not change what the devices do
+	// written maps a written content's identity to its bytes, to look up its server hash under every epoch.
+	written map[string][]byte
 }
 
 type device struct {
@@ -86,7 +89,7 @@ type device struct {
 	offline bool
 	mine    map[string]bool // content hashes this device wrote that the user has not since overwritten or deleted
 	kp      crypto.KeyPair  // vault seeds: the device's own key pair; the vault key reaches it sealed to the public half
-	sealed  []byte
+	sealed  [][]byte        // the vault key of each epoch (index epoch-1), sealed to kp.Public: what the server would hold for this member
 }
 
 // Run simulates one seed. Call it inside synctest.Test.
@@ -100,14 +103,11 @@ func Run(ctx context.Context, seed uint64) (Result, error) {
 		trace: tw, traceH: h,
 		faults: map[string]int{}, pending: map[string]int{}, ctx: ctx}
 	w.srv = memserver.New(time.Now)
-	var keys *rand.Rand // a separate stream, so choosing a vault does not change what the devices do
+	w.written = map[string][]byte{}
 	if seed%2 == 0 {
-		keys = rand.New(rand.NewPCG(seed, 0x7a17)) //nolint:gosec // seeded on purpose: runs must replay
-		var vk crypto.Key
-		for i := range vk {
-			vk[i] = byte(keys.Uint32()) //nolint:gosec // truncation to a byte is intended
-		}
-		w.vault = &vk
+		w.krng = rand.New(rand.NewPCG(seed, 0x7a17)) //nolint:gosec // seeded on purpose: runs must replay
+		vk := w.newKey()
+		w.keys = []crypto.Key{vk}
 		w.srv.SetVault(vk)
 	}
 	n := 3 + w.rng.IntN(3)
@@ -115,13 +115,13 @@ func Run(ctx context.Context, seed uint64) (Result, error) {
 		d := &device{w: w, name: fmt.Sprintf("dev%d", i), skew: time.Duration(w.rng.IntN(600)-300) * time.Second,
 			mine: map[string]bool{}}
 		d.fs = &diskFS{MemFS: syncengine.NewMemFS(d.now)}
-		if w.vault != nil {
+		if w.keys != nil {
 			// The owner seals the vault key to each device's public key, as sharing a vault does.
 			var err error
-			if d.kp, err = crypto.GenerateKeyPairFrom(rngReader{keys}); err != nil {
+			if d.kp, err = crypto.GenerateKeyPairFrom(rngReader{w.krng}); err != nil {
 				return Result{}, err
 			}
-			if d.sealed, err = crypto.SealVaultKey(d.kp.Public, *w.vault); err != nil {
+			if err = d.seal(w.keys[0]); err != nil {
 				return Result{}, err
 			}
 		}
@@ -168,8 +168,58 @@ func (r rngReader) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (w *world) newKey() crypto.Key {
+	var k crypto.Key
+	for i := range k {
+		k[i] = byte(w.krng.Uint32()) //nolint:gosec // truncation to a byte is intended
+	}
+	return k
+}
+
+// seal gives the device a copy of the vault key of the next epoch.
+func (d *device) seal(k crypto.Key) error {
+	s, err := crypto.SealVaultKey(d.kp.Public, k)
+	d.sealed = append(d.sealed, s)
+	return err
+}
+
+// keyset opens every epoch's key the server has for this device up to the server's current epoch.
+func (d *device) keyset(ctx context.Context) (syncengine.VaultKeyset, error) {
+	if d.offline && !d.api.calm {
+		return syncengine.VaultKeyset{}, errUnavailable
+	}
+	set := syncengine.VaultKeyset{Epoch: d.w.srv.Epoch(), Keys: map[uint32]crypto.Key{}}
+	for ep := uint32(1); ep <= set.Epoch; ep++ {
+		k, err := crypto.OpenVaultKey(d.kp, d.sealed[ep-1])
+		if err != nil {
+			return set, err
+		}
+		set.Keys[ep] = k
+	}
+	return set, nil
+}
+
+// rotate is a member (an editor's device) rotating the vault key: a new key sealed to every device, then the
+// server's epoch moves. Devices that have not heard find out from a refused upload or an unreadable chunk.
+func (w *world) rotate() {
+	d := w.devs[w.krng.IntN(len(w.devs))]
+	if d.offline {
+		return
+	}
+	k := w.newKey()
+	for _, o := range w.devs {
+		if err := o.seal(k); err != nil {
+			panic(err)
+		}
+	}
+	w.keys = append(w.keys, k)
+	w.srv.RotateVault(k)
+	w.faults["key rotations"]++
+	w.note("USER %s rotates the vault key to epoch %d", d.name, len(w.keys))
+}
+
 func (w *world) result(ops int) Result {
-	r := Result{Seed: w.seed, Devices: len(w.devs), Ops: ops, Faults: w.faults, Vault: w.vault != nil}
+	r := Result{Seed: w.seed, Devices: len(w.devs), Ops: ops, Faults: w.faults, Vault: w.keys != nil}
 	copy(r.Trace[:], w.traceH.Sum(nil))
 	return r
 }
@@ -186,11 +236,11 @@ func (d *device) After(t time.Duration) <-chan time.Time { return time.After(t) 
 func (d *device) boot() error {
 	cfg := syncengine.Config{Root: root, StateDir: "/state", DeviceID: d.name, DeviceName: d.name}
 	if d.sealed != nil {
-		key, err := crypto.OpenVaultKey(d.kp, d.sealed)
-		if err != nil {
-			return err
+		set, err := d.keyset(d.w.ctx)
+		if err != nil { // offline at boot: the keys on disk (here, the world's copy) are as of the last epoch the device knew
+			set = syncengine.VaultKeyset{Epoch: 1, Keys: map[uint32]crypto.Key{1: d.w.keys[0]}}
 		}
-		cfg.Vault = &syncengine.Vault{Key: key, Namespace: memserver.Namespace}
+		cfg.Vault = syncengine.NewVault(memserver.Namespace, set, d.keyset)
 	}
 	e, err := syncengine.New(cfg,
 		syncengine.Deps{FS: d.fs, Clock: d, API: d.api, Store: d.db, Logger: d.logger()})
@@ -229,6 +279,9 @@ func (w *world) randPath() string {
 }
 
 func (w *world) op() {
+	if w.keys != nil && w.krng.IntN(100) < 4 { // keys stream: rotating does not shift the devices' random choices
+		w.rotate()
+	}
 	d := w.devs[w.rng.IntN(len(w.devs))]
 	switch r := w.rng.IntN(100); {
 	case r < 40:
@@ -341,7 +394,7 @@ func (d *device) write(p string) {
 	}
 	_, _ = f.Write(data)
 	_ = f.Close()
-	h := d.w.contentHash(data)
+	h := d.w.contentID(data)
 	d.mine[h] = true
 	d.w.pending[h]++
 	d.w.note("USER %s write %s %s", d.name, p, h[:8])
@@ -404,7 +457,7 @@ func (d *device) drop(p string) {
 	if b == nil {
 		return
 	}
-	h := d.w.contentHash(b)
+	h := d.w.contentID(b)
 	if !d.mine[h] {
 		return
 	}
@@ -414,16 +467,28 @@ func (d *device) drop(p string) {
 	}
 }
 
-// contentHash is what the server records for a file's bytes: the hash of its chunk IDs, which in a vault are
-// keyed with the vault key.
-func (w *world) contentHash(b []byte) string {
+// contentID identifies a written content (unique per write) whatever key it is uploaded under, and remembers its bytes.
+func (w *world) contentID(b []byte) string {
+	id := fmt.Sprintf("%x", sha256.Sum256(b))
+	w.written[id] = b
+	return id
+}
+
+// serverHashes is what the server may record for a file's bytes: the hash of its chunk IDs, which in a vault are
+// keyed with the vault key of the epoch it was uploaded under, so any epoch's key can be the right one.
+func (w *world) serverHashes(b []byte) []string {
 	cs := chunker.Split(b)
-	if w.vault != nil {
-		for i := range cs {
-			cs[i].Hash = crypto.ChunkID(*w.vault, b[cs[i].Offset:cs[i].Offset+int64(cs[i].Length)])
-		}
+	if w.keys == nil {
+		return []string{chunker.ContentHash(cs).String()}
 	}
-	return chunker.ContentHash(cs).String()
+	var out []string
+	for _, k := range w.keys {
+		for i := range cs {
+			cs[i].Hash = crypto.ChunkID(k, b[cs[i].Offset:cs[i].Offset+int64(cs[i].Length)])
+		}
+		out = append(out, chunker.ContentHash(cs).String())
+	}
+	return out
 }
 
 // tree lists the device's sync folder: path -> is a folder.
@@ -533,7 +598,7 @@ func (w *world) check() error {
 				diffs = append(diffs, "only on device: "+p)
 			case isDir != (it.Hash == ""):
 				diffs = append(diffs, "type differs: "+p)
-			case !isDir && w.contentHash(d.read(p)) != it.Hash:
+			case !isDir && !slices.Contains(w.serverHashes(d.read(p)), it.Hash):
 				diffs = append(diffs, "content differs: "+p)
 			}
 		}
@@ -559,7 +624,7 @@ func (w *world) check() error {
 	if err := w.srv.CheckRefs(); err != nil {
 		return err
 	}
-	if w.vault != nil {
+	if w.keys != nil {
 		// Every file's content starts with "<device> wrote "; none of it may be readable in what the server stores.
 		if v := w.srv.Violations(); len(v) > 0 {
 			return fmt.Errorf("vault rules broken: %v", v)
@@ -570,9 +635,13 @@ func (w *world) check() error {
 	}
 	stored := w.srv.Contents()
 	var lost []string
-	for h := range w.pending {
-		if !stored[h] {
-			lost = append(lost, h)
+	for id := range w.pending {
+		found := false
+		for _, h := range w.serverHashes(w.written[id]) {
+			found = found || stored[h]
+		}
+		if !found {
+			lost = append(lost, id)
 		}
 	}
 	if len(lost) > 0 {

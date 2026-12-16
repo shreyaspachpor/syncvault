@@ -49,3 +49,26 @@ func (c *Client) ShareFolder(ctx context.Context, folderID string, invites ...*v
 	_, err := call(ctx, c.share.ShareFolder, &v1.ShareFolderRequest{FolderId: folderID, Invites: invites})
 	return err
 }
+
+// RotateNamespaceKey starts key epoch newEpoch with keys sealed to every current member.
+func (c *Client) RotateNamespaceKey(ctx context.Context, ns string, newEpoch uint32, keys []*v1.NamespaceKey) error {
+	_, err := call(ctx, c.keys.RotateNamespaceKey, &v1.RotateNamespaceKeyRequest{NamespaceId: ns, NewEpoch: newEpoch, Keys: keys})
+	return err
+}
+
+// ListVaultMembers returns the vault's current epoch and every member's public key.
+func (c *Client) ListVaultMembers(ctx context.Context, ns string) (*v1.ListVaultMembersResponse, error) {
+	return call(ctx, c.keys.ListVaultMembers, &v1.ListVaultMembersRequest{NamespaceId: ns})
+}
+
+// ListMembers returns the members of a shared namespace.
+func (c *Client) ListMembers(ctx context.Context, ns string) ([]*v1.Member, error) {
+	res, err := call(ctx, c.share.ListMembers, &v1.ListMembersRequest{NamespaceId: ns})
+	return res.GetMembers(), err
+}
+
+// RemoveMember removes a member from a shared namespace (owner only).
+func (c *Client) RemoveMember(ctx context.Context, ns, userID string) error {
+	_, err := call(ctx, c.share.RemoveMember, &v1.RemoveMemberRequest{NamespaceId: ns, UserId: userID})
+	return err
+}
