@@ -33,7 +33,7 @@ type Config struct {
 	GCGrace, GCOrphanAge                                   time.Duration
 	GCSweepInterval, GCMarkSweepInterval, GCOrphanInterval time.Duration
 	ScrubInterval                                          time.Duration
-	ScrubSample                                            int
+	ScrubSample                                            int32
 	// WatchHeartbeat overrides WatchChanges' 25 s keep-alive; tests only, not read from the environment.
 	WatchHeartbeat time.Duration
 }
@@ -92,9 +92,11 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("%s must be a positive duration such as %s", d.key, d.def)
 		}
 	}
-	if c.ScrubSample, err = strconv.Atoi(opt("SCRUB_SAMPLE", "500")); err != nil || c.ScrubSample < 0 {
+	sample, err := strconv.ParseInt(opt("SCRUB_SAMPLE", "500"), 10, 32)
+	if err != nil || sample < 0 {
 		return Config{}, errors.New("SCRUB_SAMPLE must be a non-negative integer")
 	}
+	c.ScrubSample = int32(sample) //nolint:gosec // parsed with bitSize 32
 	c.S3PublicEndpoint = opt("S3_PUBLIC_ENDPOINT", c.S3Endpoint)
 	if len(c.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 bytes")

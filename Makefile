@@ -16,7 +16,7 @@ HOST_PWD := $(shell pwd -W 2>/dev/null || pwd)
 PLATFORMS := windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
 
 .DEFAULT_GOAL := help
-.PHONY: help dev dev-down server web proto proto-lint sqlc test lint build sim bench tidy
+.PHONY: help dev dev-down server web proto proto-lint sqlc test lint build sim bench load tidy
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
@@ -70,9 +70,15 @@ sim: ## Run the sync simulator (SEED=<n> to replay one seed)
 	SEED=$(SEED) SIM_SEEDS=$(SIM_SEEDS) SIM_FROM=$(SIM_FROM) go test -count=1 -timeout 120m -run TestSeeds -v ./sim/
 
 # Writes docs/bench/results.md (the README's numbers come from there). Needs Docker; SV_BENCH_MIB=<n> for a quicker run.
-bench: ## Run chunking and delta-sync benchmarks
+bench: ## Run chunking, delta-sync, dedup and compression benchmarks
 	go test -run '^$$' -bench . ./pkg/...
 	SV_BENCH=1 SV_BENCH_MIB=$(SV_BENCH_MIB) go test -count=1 -timeout 20m -run '^TestDeltaSyncBench$$' -v ./server/cmd/server
+	@cat docs/bench/results.md
+
+# k6 load test of the metadata RPCs against a running `make server` (spec: p95 under 100 ms at 200 req/s).
+# Needs the k6 binary on PATH; K6_DURATION and K6_RATE override the defaults (60s, 200).
+load: ## Run the k6 metadata load test
+	k6 run -e DURATION=$(or $(K6_DURATION),60s) -e RATE=$(or $(K6_RATE),200) deploy/k6/metadata.js
 
 tidy: ## go mod tidy in every module
 	@set -e; for m in $(MODULES); do (cd $$m && go mod tidy); done

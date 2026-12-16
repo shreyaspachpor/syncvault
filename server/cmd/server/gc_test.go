@@ -29,9 +29,9 @@ func newGC(now time.Time) *gc.GC {
 	return g
 }
 
-func randomData(n int, seed uint64) []byte {
+func randomData(n int, seed uint8) []byte {
 	b := make([]byte, n)
-	_, _ = rand.NewChaCha8([32]byte{byte(seed), byte(seed >> 8), 'g', 'c'}).Read(b)
+	_, _ = rand.NewChaCha8([32]byte{seed, 'g', 'c'}).Read(b)
 	return b
 }
 

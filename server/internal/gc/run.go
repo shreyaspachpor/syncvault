@@ -56,7 +56,7 @@ func (g *GC) Run(ctx context.Context, s Schedule) {
 			}
 		}()
 	}
-	metrics.PollChunkStats(ctx, 30*time.Second, func(ctx context.Context) (metrics.ChunkStats, error) {
+	go metrics.PollChunkStats(ctx, 30*time.Second, func(ctx context.Context) (metrics.ChunkStats, error) {
 		r, err := db.New(g.Pool).ChunkStats(ctx)
 		return metrics.ChunkStats{Chunks: r.Chunks, UniqueBytes: r.UniqueBytes, StoredBytes: r.StoredBytes, ReferencedBytes: r.ReferencedBytes}, err
 	})

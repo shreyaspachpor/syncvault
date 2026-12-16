@@ -40,9 +40,9 @@ type GC struct {
 	// OrphanAge is how old an object without a chunks row must be before it is deleted (default 48h).
 	OrphanAge time.Duration
 	// Batch is how many rows or objects one step handles (default 500).
-	Batch int
+	Batch int32
 	// ScrubSample is how many chunks one scrub run verifies (default 500).
-	ScrubSample int
+	ScrubSample int32
 }
 
 func (g *GC) now() time.Time {
@@ -52,7 +52,7 @@ func (g *GC) now() time.Time {
 	return time.Now()
 }
 
-func orDefault[T int | time.Duration](v, def T) T {
+func orDefault[T int32 | time.Duration](v, def T) T {
 	if v > 0 {
 		return v
 	}
@@ -96,7 +96,7 @@ func (g *GC) Sweep(ctx context.Context) (int64, error) {
 func (g *GC) sweepBatch(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
 	var deleted int64
 	err := db.InTx(ctx, g.Pool, func(q *db.Queries) error {
-		rows, err := q.LockExpiredChunks(ctx, db.LockExpiredChunksParams{Cutoff: cutoff, Batch: int32(orDefault(g.Batch, 500))})
+		rows, err := q.LockExpiredChunks(ctx, db.LockExpiredChunksParams{Cutoff: cutoff, Batch: orDefault(g.Batch, 500)})
 		if err != nil || len(rows) == 0 {
 			return err
 		}
@@ -135,7 +135,7 @@ type Drift struct {
 func (g *GC) MarkSweep(ctx context.Context) (Drift, error) {
 	var d Drift
 	_, err := g.locked(ctx, func() error {
-		batch := int32(orDefault(g.Batch, 500))
+		batch := orDefault(g.Batch, 500)
 		for {
 			rows, err := db.New(g.Pool).ChunkRefDrift(ctx, batch)
 			if err != nil || len(rows) == 0 {
@@ -150,7 +150,7 @@ func (g *GC) MarkSweep(ctx context.Context) (Drift, error) {
 			}
 			var fixed int64
 			err = db.InTx(ctx, g.Pool, func(q *db.Queries) error {
-				if err := q.LockChunks(ctx, db.LockChunksParams{Namespaces: p.Namespaces, Hashes: p.Hashes}); err != nil {
+				if err := q.LockChunks(ctx, db.LockChunksParams(p)); err != nil {
 					return err
 				}
 				fixed, err = q.RepairChunkRefs(ctx, p)
@@ -182,7 +182,7 @@ func (g *GC) Orphans(ctx context.Context) (int64, error) {
 	var deleted int64
 	_, err := g.locked(ctx, func() error {
 		cutoff := g.now().Add(-orDefault(g.OrphanAge, 48*time.Hour))
-		batch := orDefault(g.Batch, 500)
+		batch := int(orDefault(g.Batch, 500))
 		var keys []storage.Listed
 		flush := func() error {
 			if len(keys) == 0 {
@@ -260,7 +260,7 @@ type ScrubResult struct{ Checked, Corrupt, Missing int }
 func (g *GC) Scrub(ctx context.Context) (ScrubResult, error) {
 	var r ScrubResult
 	_, err := g.locked(ctx, func() error {
-		rows, err := db.New(g.Pool).ScrubSample(ctx, int32(orDefault(g.ScrubSample, 500)))
+		rows, err := db.New(g.Pool).ScrubSample(ctx, orDefault(g.ScrubSample, 500))
 		if err != nil {
 			return err
 		}
