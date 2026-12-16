@@ -49,6 +49,14 @@ type Blob interface {
 	// Copy copies an object server-side, metadata included (moving chunks between namespaces).
 	Copy(ctx context.Context, from, to string) error
 	Delete(ctx context.Context, key string) error
+	// List calls fn for every object in the bucket, in key order, until fn returns an error (orphan cleanup).
+	List(ctx context.Context, fn func(Listed) error) error
+}
+
+// Listed is one entry of Blob.List.
+type Listed struct {
+	Key          string
+	LastModified time.Time
 }
 
 // copyConcurrency bounds parallel CopyObject calls in CopyAll.
@@ -176,4 +184,21 @@ func (s *S3) Copy(ctx context.Context, from, to string) error {
 func (s *S3) Delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key})
 	return err
+}
+
+// List implements Blob.
+func (s *S3) List(ctx context.Context, fn func(Listed) error) error {
+	p := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: &s.bucket})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range page.Contents {
+			if err := fn(Listed{Key: aws.ToString(o.Key), LastModified: aws.ToTime(o.LastModified)}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

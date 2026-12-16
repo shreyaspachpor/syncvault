@@ -19,6 +19,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
@@ -447,6 +448,8 @@ func (s *Service) downloadPlan(ctx context.Context, m *v1.GetDownloadPlanRequest
 		if err != nil {
 			return nil, err
 		}
+		metrics.BytesDownloaded.Add(float64(r.Length)) // plaintext size; the stored object is at most this big
+		metrics.BytesDownloaded.Add(float64(r.Length)) // plaintext size; the stored object is at most this big
 		out.Chunks = append(out.Chunks, &v1.ChunkDownload{Hash: r.ChunkHash, Offset: r.Offset, Length: r.Length, Encoding: r.Encoding, Url: url})
 	}
 	return out, nil

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/valkey-io/valkey-go"
+
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 )
 
 // Valkey channels (spec "Valkey keys"): ns:{id}:changed carries the namespace's latest seq;
@@ -165,11 +167,13 @@ func (h *Hub) Subscribe(ctx context.Context, device, user string, nss []string) 
 	h.mu.Unlock()
 	h.Watch(s, nss)
 	h.open.Add(1)
+	metrics.WatchStreams.Inc()
 	return s, func() {
 		h.mu.Lock()
 		delete(h.subs, s)
 		h.mu.Unlock()
 		h.open.Add(-1)
+		metrics.WatchStreams.Dec()
 	}, nil
 }
 

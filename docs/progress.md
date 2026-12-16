@@ -278,6 +278,48 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Benchmarks:** none new in this checkpoint; sharing cost scales with the number of chunks in the folder.
 
+## CP9: Garbage collection, observability and performance (2026-12-16)
+
+**Built**
+
+- Chunk GC in `server/internal/gc`, started by the server next to the retention job:
+  - **Sweep** (hourly): unreferenced chunks older than the 24-hour grace are deleted from storage, then from the table, and their stored bytes are given back to the owner's `used_bytes` in the same transaction.
+  - **Mark-and-sweep** (weekly): recounts every chunk's references from `version_chunks`, repairs drift under row locks, and exports the drift and any referenced-but-missing chunk rows as metrics.
+  - **Orphan cleanup** (daily): bucket objects with no `chunks` row and older than 48 hours are deleted. This reclaims the objects of deleted accounts and the chunk copies released by sharing and cross-namespace moves (the CP8 gaps).
+  - **Scrubber** (daily): re-reads a random sample of chunks, decodes them and checks size and BLAKE3; corrupt and missing chunks are counted and logged by namespace and hash.
+  - One Postgres advisory lock means only one instance runs GC at a time. All timings are settings (`GC_GRACE`, `GC_INTERVAL`, `GC_MARK_SWEEP_INTERVAL`, `GC_ORPHAN_AGE`, `GC_ORPHAN_INTERVAL`, `SCRUB_INTERVAL`, `SCRUB_SAMPLE`) and the code takes an injectable clock.
+- `Blob.List` for the orphan scan; migration 00005 (two indexes, no table change).
+- Metrics on `/metrics`: RPC latency histograms by procedure and code, bytes uploaded and downloaded, dedup and compression ratio, chunks and stored bytes, GC deletions, orphans, drift, scrub results, job errors and last-success times, open `WatchChanges` streams, commit conflicts and quota rejections, plus Go and process metrics. No labels carry file names or user data.
+- Grafana dashboard `deploy/grafana/dashboards/syncvault.json`, provisioned from `deploy/grafana/provisioning/dashboards/`; checked by loading it in a throwaway Grafana 13.2.7 container.
+- `deploy/k6/metadata.js` and `make load`: 200 req/s of ListFolder, Stat, ListChanges, GetTreeHash and GetUsage with a p95 threshold of 100 ms.
+- `make bench` now also reports dedup ratio and compression ratio, takes the best of three chunking runs, and prints `docs/bench/results.md`.
+- Tests (`server/cmd/server/gc_test.go`, real Postgres, Valkey and SeaweedFS): sweep keeps chunks inside the grace period and takes them after it, frees `used_bytes`, skips while another instance holds the lock, and spares an unreferenced chunk a new upload is about to reuse; orphan cleanup (young orphans kept, foreign keys never touched, deleted-account objects reclaimed); mark-and-sweep repairs ref_count drift in both directions; the scrubber finds a corrupted and a deleted object; `/metrics` serves the expected series.
+
+**Decisions for your review** (made autonomously; details in ADR 0009)
+
+- `ExistingChunks` restarts the grace period of unreferenced chunks it reports as present. That is what makes the 24-hour grace protect uploads in flight; `GC_GRACE` must stay at or above the 24-hour session lifetime. As a second guard, `CommitUpload` row-locks the chunks it counts as already stored and aborts (`Aborted`, "call GetUploadSession") if one has been swept, so a commit can never record a chunk whose object is gone (`TestCommitFailsWhenGCTookAReportedChunk`).
+- New dependency: `github.com/prometheus/client_golang` (the spec names Prometheus). Its `testutil` package is used in tests.
+- Migration 00005 adds `chunks_unreferenced_idx` and `version_chunks_hash_idx`. If another branch also adds a 00005, renumber one.
+- `/metrics` is served on the API port, unauthenticated, as the spec's route table says "internal network only"; CP10's proxy must not route it.
+- Upload bytes are counted at commit and download bytes when a plan is issued, since clients move chunks straight to the store.
+- The scrubber skips encrypted namespaces (keyed hashes; CP11).
+- Mark-and-sweep, orphan cleanup and the scrubber first run 5 minutes after boot; the schedule is not persisted.
+- `docker-compose.yml` mounts `deploy/grafana/dashboards`; an already running Grafana needs `make dev` re-run (or a container restart) to pick it up.
+
+**Known gaps**
+
+- Orphan cleanup lists the whole bucket and the scrubber samples with `ORDER BY random()`; both are fine at this scale, not at tens of millions of chunks.
+- The mark-and-sweep does not recompute `users.used_bytes`; only GC deletions adjust it.
+- Rate and latency metrics cover unary RPCs; `WatchChanges` is counted as an open-stream gauge only, and plain HTTP routes (public links) have no latency histogram.
+- The k6 run is on a laptop with the database, store and server all local; it says nothing about a 2 vCPU VM.
+
+**Benchmarks** (12th Gen Intel i7-1260P, 16 logical CPUs, Windows, Go 1.27.4; full tables in `docs/bench/results.md`)
+
+- Delta sync, 500 MiB file: overwrite 1 MiB uploads 2.48 MiB (2 chunks); insert 2.21 MiB; delete 4.63 MiB. Target under 5 MiB.
+- Chunking, FastCDC + BLAKE3, one goroutine: 865 MiB/s (target at least 500).
+- Dedup ratio over four versions of the 500 MiB file: 3.93x. Compression: 4.30x on this repository's text sources, 1.00x on random data (stored raw).
+- k6, 200 req/s for 60 s (12,001 requests, mixed metadata RPCs, server logging to a file, Postgres and SeaweedFS in Docker): p95 12.76 ms, p99 19.1 ms, max 100 ms, 0 failures. Target p95 under 100 ms on a 2 vCPU VM; this is a laptop, so treat it as headroom, not proof.
+
 ## CP11: End-to-end encrypted vaults (2026-12-16)
 
 **Built**

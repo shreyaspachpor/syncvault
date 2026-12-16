@@ -6,7 +6,7 @@ Go server and desktop client, React web app, PostgreSQL, SeaweedFS (S3 API) and 
 
 ## Status
 
-**CP11 done: end-to-end encrypted vaults** (built on CP8's sharing; garbage collection and observability, CP9, are tracked separately). Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders with viewer and editor roles on web and desktop, public links with password, expiry and download limits, and per-account storage quotas, and encrypted vaults the server cannot read (passphrase and recovery key, keyed chunk IDs, sealed vault keys for members; names and sizes stay visible, see [ADR 0010](docs/adr/0010-e2ee-vaults.md)). See the [progress log](docs/progress.md) for details and benchmarks.
+**CP9 and CP11 done: garbage collection, observability and end-to-end encrypted vaults.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders with viewer and editor roles on web and desktop, public links with password, expiry and download limits, per-account storage quotas, chunk garbage collection with a scrubber, Prometheus metrics with a Grafana dashboard, a k6 load test, and encrypted vaults the server cannot read (passphrase and recovery key, keyed chunk IDs, sealed vault keys for members; names and sizes stay visible, see [ADR 0010](docs/adr/0010-e2ee-vaults.md)). Next: cloud deployment (CP10). See the [progress log](docs/progress.md) for details and benchmarks.
 
 ## Run it locally
 
@@ -25,7 +25,21 @@ End-to-end tests: with `make dev` and `make server` running, install the browser
 
 Desktop client: `go build -o bin/ ./client/cmd/syncvault`, then `bin/syncvault login --server http://localhost:5173` (opens the browser to link the computer) and `bin/syncvault start`. It syncs `~/SyncVault`; `syncvault status`, `pause`, `resume`, `conflicts` and `logout` talk to the running daemon.
 
-Other targets: `make test` (needs Docker), `make lint`, `make proto`, `make sqlc`, `make build`, `make sim`, `make bench`. Run `make help` for the list.
+Other targets: `make test` (needs Docker), `make lint`, `make proto`, `make sqlc`, `make build`, `make sim`, `make bench`, `make load`. Run `make help` for the list.
+
+## Benchmarks
+
+Real numbers from `make bench` (details in [docs/bench/results.md](docs/bench/results.md)) and `make load`, on a 12th Gen Intel i7-1260P laptop (16 logical CPUs), not the 2 vCPU VM the targets name.
+
+| Measure | Target | Result |
+| --- | --- | --- |
+| Delta sync: overwrite 1 MiB inside a 500 MiB file | under 5 MiB uploaded | 2.48 MiB (insert 2.21 MiB, delete 4.63 MiB) |
+| Chunking, FastCDC + BLAKE3, one core | at least 500 MiB/s | 865 MiB/s |
+| Dedup, four versions of a 500 MiB file | reported | 3.93x |
+| Compression, text sources (zstd) / random data | reported | 4.30x / 1.00x (stored raw) |
+| Metadata RPCs at 200 req/s (k6, 60 s, 12,000 requests) | p95 under 100 ms | p95 12.8 ms, p99 19.1 ms, 0 errors |
+
+`make load` needs the k6 binary and a running `make server`; Grafana's SyncVault dashboard (`deploy/grafana/dashboards/`) loads automatically with `make dev`, fed by the API's `/metrics`.
 
 ## Docs
 
