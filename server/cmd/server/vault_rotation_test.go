@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"sync"
+	"time"
 	"io"
 	"net/http"
 	"testing"
@@ -154,7 +156,7 @@ func TestVaultKeyRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = shareFolder(t, alice.tok, folder.GetId(), &v1.Invite{Email: dave.email, Role: "viewer"})
-	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP)
+	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH) // only an old epoch's key
 	_, err = keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: sealTo(t, key2, 3, dave)}, alice.tok))
 	wantCode(t, err, connect.CodeInvalidArgument) // an epoch that does not exist yet
 	if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: sealTo(t, key2, 2, dave)}, alice.tok)); err != nil {
@@ -193,4 +195,194 @@ func fetchBody(t *testing.T, url string) []byte {
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	return b
+}
+
+// vaultWith creates a vault owned by owner and shares it with the others as editors.
+func vaultWith(t *testing.T, owner member, name string, others ...member) (ns string, key crypto.Key, folder *v1.FileInfo) {
+	t.Helper()
+	ns, key, folder = newVault(t, owner, name)
+	for _, m := range others {
+		if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: sealTo(t, key, 1, m)}, owner.tok)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := shareFolder(t, owner.tok, folder.GetId(), &v1.Invite{Email: m.email, Role: "editor"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ns, key, folder
+}
+
+func rotationRequired(t *testing.T, m member, ns string) bool {
+	t.Helper()
+	res, err := keyc.GetNamespaceKey(t.Context(), bearer(&v1.GetNamespaceKeyRequest{NamespaceId: ns}, m.tok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lm, err := keyc.ListVaultMembers(t.Context(), bearer(&v1.ListVaultMembersRequest{NamespaceId: ns}, m.tok))
+	if err != nil || lm.Msg.GetRotationRequired() != res.Msg.GetRotationRequired() {
+		t.Fatalf("flag differs between GetNamespaceKey and ListVaultMembers: %v", err)
+	}
+	return res.Msg.GetRotationRequired()
+}
+
+// TestRotationRequiredAfterDeparture: every way a member leaves a vault (removal, leaving, deleting the account)
+// sets the flag, uploads are refused until a rotation, including a session begun before the departure.
+func TestRotationRequiredAfterDeparture(t *testing.T) {
+	alice, bob, carol, dave := setupMember(t), setupMember(t), setupMember(t), setupMember(t)
+	ns, key1, _ := vaultWith(t, alice, "Departures", bob, carol, dave)
+	if rotationRequired(t, alice, ns) {
+		t.Fatal("a fresh vault owes a rotation")
+	}
+	data := canaryData(21, 1<<17)
+	pending := vaultStart(t, alice.tok, key1, 1, ns, "pending.bin", data)
+
+	refused := func(epoch uint32, key crypto.Key, tok string) {
+		t.Helper()
+		refs, _ := vaultRefs(key, ns, data)
+		_, err := upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{NamespaceId: ns, Name: "n.bin", Size: int64(len(data)), Chunks: refs, KeyEpoch: epoch}, tok))
+		wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_ROTATION_REQUIRED)
+	}
+
+	// 1. The owner removes bob.
+	if _, err := sharec.RemoveMember(t.Context(), bearer(&v1.RemoveMemberRequest{NamespaceId: ns, UserId: bob.id}, alice.tok)); err != nil {
+		t.Fatal(err)
+	}
+	if !rotationRequired(t, alice, ns) {
+		t.Fatal("removal did not set the flag")
+	}
+	refused(1, key1, alice.tok)
+	refused(1, key1, carol.tok)
+	_, err := upc.CommitUpload(t.Context(), bearer(&v1.CommitUploadRequest{SessionId: pending}, alice.tok)) // begun before the removal
+	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_ROTATION_REQUIRED)
+	key2, _ := crypto.NewVaultKey()
+	if err := rotate(t, carol.tok, ns, 2, sealTo(t, key2, 2, alice, carol, dave)); err != nil { // an editor rotates
+		t.Fatal(err)
+	}
+	if rotationRequired(t, alice, ns) {
+		t.Fatal("rotation did not clear the flag")
+	}
+	vaultUploadAt(t, alice.tok, key2, 2, ns, "after-removal.bin", data)
+
+	// 2. A member leaves on their own.
+	if _, err := sharec.LeaveShare(t.Context(), bearer(&v1.LeaveShareRequest{NamespaceId: ns}, carol.tok)); err != nil {
+		t.Fatal(err)
+	}
+	if !rotationRequired(t, alice, ns) {
+		t.Fatal("leaving did not set the flag")
+	}
+	refused(2, key2, alice.tok)
+	key3, _ := crypto.NewVaultKey()
+	if err := rotate(t, alice.tok, ns, 3, sealTo(t, key3, 3, alice, dave)); err != nil {
+		t.Fatal(err)
+	}
+	vaultUploadAt(t, dave.tok, key3, 3, ns, "after-leave.bin", data)
+
+	// 3. A member deletes their account.
+	if _, err := acctc.DeleteAccount(t.Context(), bearer(&v1.DeleteAccountRequest{Password: "correct horse"}, dave.tok)); err != nil {
+		t.Fatal(err)
+	}
+	if !rotationRequired(t, alice, ns) {
+		t.Fatal("account deletion did not set the flag")
+	}
+	refused(3, key3, alice.tok)
+	key4, _ := crypto.NewVaultKey()
+	if err := rotate(t, alice.tok, ns, 4, sealTo(t, key4, 4, alice)); err != nil {
+		t.Fatal(err)
+	}
+	vaultUploadAt(t, alice.tok, key4, 4, ns, "last.bin", data)
+}
+
+// lockEpoch holds the namespace row exclusively, so the calls started meanwhile queue up behind it in order.
+func lockEpoch(t *testing.T, ns string) func() {
+	t.Helper()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM namespaces WHERE id = $1::uuid FOR UPDATE`, ns); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestInviteRacesRotation interleaves an invite and a rotation on one vault in both orders; whichever commits
+// first, no member ends up without the current key.
+func TestInviteRacesRotation(t *testing.T) {
+	alice, bob, eve, frank := setupMember(t), setupMember(t), setupMember(t), setupMember(t)
+
+	// Invite first: the rotation then finds a member it has no key for, fails, and succeeds on a retry.
+	ns, key1, folder := vaultWith(t, alice, "Race A", bob)
+	if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: sealTo(t, key1, 1, eve)}, alice.tok)); err != nil {
+		t.Fatal(err)
+	}
+	key2, _ := crypto.NewVaultKey()
+	release := lockEpoch(t, ns)
+	var wg sync.WaitGroup
+	var shareErr, rotErr error
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, shareErr = shareFolder(t, alice.tok, folder.GetId(), &v1.Invite{Email: eve.email, Role: "editor"})
+	}()
+	time.Sleep(700 * time.Millisecond)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		rotErr = rotate(t, bob.tok, ns, 2, sealTo(t, key2, 2, alice, bob))
+	}()
+	time.Sleep(700 * time.Millisecond)
+	release()
+	wg.Wait()
+	if shareErr != nil {
+		t.Fatalf("invite: %v", shareErr)
+	}
+	wantCode(t, rotErr, connect.CodeFailedPrecondition) // eve joined first and has no epoch-2 key in this rotation
+	if e, _ := keyring(t, alice, ns); e != 1 {
+		t.Fatalf("the failed rotation left epoch %d", e)
+	}
+	if err := rotate(t, bob.tok, ns, 2, sealTo(t, key2, 2, alice, bob, eve)); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if _, keys := keyring(t, eve, ns); keys[2] != key2 || keys[1] != key1 {
+		t.Fatal("the invitee lacks a key")
+	}
+
+	// Rotation first: the invite is refused as stale until the invitee has the new key too.
+	ns, key1, folder = vaultWith(t, alice, "Race B", bob)
+	if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: sealTo(t, key1, 1, frank)}, alice.tok)); err != nil {
+		t.Fatal(err)
+	}
+	key2, _ = crypto.NewVaultKey()
+	release = lockEpoch(t, ns)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		rotErr = rotate(t, bob.tok, ns, 2, sealTo(t, key2, 2, alice, bob))
+	}()
+	time.Sleep(700 * time.Millisecond)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, shareErr = shareFolder(t, alice.tok, folder.GetId(), &v1.Invite{Email: frank.email, Role: "editor"})
+	}()
+	time.Sleep(700 * time.Millisecond)
+	release()
+	wg.Wait()
+	if rotErr != nil {
+		t.Fatalf("rotation: %v", rotErr)
+	}
+	wantReason(t, shareErr, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH)
+	if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: sealTo(t, key2, 2, frank)}, alice.tok)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := shareFolder(t, alice.tok, folder.GetId(), &v1.Invite{Email: frank.email, Role: "editor"}); err != nil {
+		t.Fatalf("invite after sealing the new key: %v", err)
+	}
+	if e, keys := keyring(t, frank, ns); e != 2 || len(keys) != 2 {
+		t.Fatalf("frank holds epoch %d, %d keys", e, len(keys))
+	}
 }
