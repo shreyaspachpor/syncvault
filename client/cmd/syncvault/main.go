@@ -117,7 +117,7 @@ func normaliseServer(s string) (string, error) {
 type config struct {
 	Server        string `json:"server"`
 	Root          string `json:"root"`
-	BandwidthKBps int    `json:"bandwidth_kbps"` // 0 = unlimited; read by the engine
+	BandwidthKBps int    `json:"bandwidth_kbps"` // KiB/s per direction, 0 = unlimited; applied live by the daemon
 	LaunchAtLogin bool   `json:"launch_at_login"`
 }
 

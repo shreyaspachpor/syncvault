@@ -34,6 +34,8 @@ type Config struct {
 	GCSweepInterval, GCMarkSweepInterval, GCOrphanInterval time.Duration
 	ScrubInterval                                          time.Duration
 	ScrubSample                                            int32
+	// GCOrphanPages is how many bucket pages one orphan run walks before resuming next time.
+	GCOrphanPages int32
 	// WatchHeartbeat overrides WatchChanges' 25 s keep-alive; tests only, not read from the environment.
 	WatchHeartbeat time.Duration
 }
@@ -97,6 +99,11 @@ func Load() (Config, error) {
 		return Config{}, errors.New("SCRUB_SAMPLE must be a non-negative integer")
 	}
 	c.ScrubSample = int32(sample) //nolint:gosec // parsed with bitSize 32
+	pages, err := strconv.ParseInt(opt("GC_ORPHAN_PAGES", "1000"), 10, 32)
+	if err != nil || pages < 1 {
+		return Config{}, errors.New("GC_ORPHAN_PAGES must be a positive integer")
+	}
+	c.GCOrphanPages = int32(pages) //nolint:gosec // parsed with bitSize 32
 	c.S3PublicEndpoint = opt("S3_PUBLIC_ENDPOINT", c.S3Endpoint)
 	if len(c.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 bytes")

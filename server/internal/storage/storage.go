@@ -49,8 +49,9 @@ type Blob interface {
 	// Copy copies an object server-side, metadata included (moving chunks between namespaces).
 	Copy(ctx context.Context, from, to string) error
 	Delete(ctx context.Context, key string) error
-	// List calls fn for every object in the bucket, in key order, until fn returns an error (orphan cleanup).
-	List(ctx context.Context, fn func(Listed) error) error
+	// ListPage returns up to limit objects whose key sorts after the given key ("" starts at the beginning), in
+	// key order (orphan cleanup walks the bucket page by page).
+	ListPage(ctx context.Context, after string, limit int) ([]Listed, error)
 }
 
 // Listed is one entry of Blob.List.
@@ -186,19 +187,19 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 	return err
 }
 
-// List implements Blob.
-func (s *S3) List(ctx context.Context, fn func(Listed) error) error {
-	p := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: &s.bucket})
-	for p.HasMorePages() {
-		page, err := p.NextPage(ctx)
-		if err != nil {
-			return err
-		}
-		for _, o := range page.Contents {
-			if err := fn(Listed{Key: aws.ToString(o.Key), LastModified: aws.ToTime(o.LastModified)}); err != nil {
-				return err
-			}
-		}
+// ListPage implements Blob.
+func (s *S3) ListPage(ctx context.Context, after string, limit int) ([]Listed, error) {
+	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, MaxKeys: aws.Int32(int32(min(limit, 1000)))} //nolint:gosec // capped
+	if after != "" {
+		in.StartAfter = &after
 	}
-	return nil
+	page, err := s.client.ListObjectsV2(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Listed, 0, len(page.Contents))
+	for _, o := range page.Contents {
+		out = append(out, Listed{Key: aws.ToString(o.Key), LastModified: aws.ToTime(o.LastModified)})
+	}
+	return out, nil
 }
