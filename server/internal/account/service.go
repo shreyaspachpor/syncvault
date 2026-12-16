@@ -103,6 +103,10 @@ func (s *Service) DeleteAccount(ctx context.Context, req *connect.Request[v1.Del
 		if members, err = q.MembersOfOwnedShares(ctx, id.UserID); err != nil {
 			return err
 		}
+		// Vaults the user belonged to owe a rotation: the departed account held their keys (ADR 0012).
+		if err := q.MarkRotationRequiredForUser(ctx, id.UserID); err != nil {
+			return err
+		}
 		if err := q.ClearRootNamespace(ctx, id.UserID); err != nil {
 			return err
 		}

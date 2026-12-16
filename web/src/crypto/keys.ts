@@ -4,10 +4,14 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import {
   keys as keyApi,
-  sessionClearHooks,
-  sharedQuery,
   queryClient,
+  reasonOf,
+  sessionClearHooks,
+  shares,
+  sharedQuery,
 } from '../api'
+import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
+import { openChunk } from './chunk'
 import { blake3Hex } from '../upload/hashing'
 import { concat, getSodium, hexToBytes, NONCE_BYTES, utf8 } from './sodium'
 
@@ -41,11 +45,18 @@ export function subscribeLock(l: () => void) {
 }
 const changed = () => listeners.forEach((l) => l())
 
-const vaultKeys = new Map<string, Uint8Array>()
+/** A vault's keys: the current epoch and the key of every epoch this user can open (ADR 0012). */
+export type Keyring = {
+  epoch: number
+  keys: Map<number, Uint8Array>
+  /** A member left and nobody has rotated yet: uploads are refused until someone does. */
+  rotationRequired: boolean
+}
+const rings = new Map<string, Keyring>()
 
 export function lock() {
   sessionStorage.removeItem(STORE)
-  vaultKeys.clear()
+  rings.clear()
   changed()
 }
 sessionClearHooks.add(lock)
@@ -239,17 +250,58 @@ export async function isVault(ns: string) {
   return shared.folders.some((f) => f.namespaceId === ns && f.encrypted)
 }
 
-/** The key of vault ns, or undefined when ns is not a vault. Throws VaultLockedError while locked. */
-export async function vaultKey(ns: string) {
+/**
+ * The keys of vault ns, or undefined when ns is not a vault. Throws VaultLockedError while locked. refresh asks
+ * the server again, after a rotation.
+ */
+export async function keyring(ns: string, refresh = false) {
   if (!(await isVault(ns))) return undefined
-  const cached = vaultKeys.get(ns)
-  if (cached) return cached
+  const cached = rings.get(ns)
+  if (cached && !refresh) return cached
   const { privateKey, publicKey } = await keyPair()
   const sodium = await getSodium()
   const res = await keyApi.getNamespaceKey({ namespaceId: ns })
-  const key = sodium.crypto_box_seal_open(res.wrappedKey, publicKey, privateKey)
-  vaultKeys.set(ns, key)
-  return key
+  const ring: Keyring = {
+    epoch: res.keyEpoch,
+    keys: new Map(),
+    rotationRequired: res.rotationRequired,
+  }
+  for (const k of res.keys)
+    ring.keys.set(
+      k.epoch,
+      sodium.crypto_box_seal_open(k.wrappedKey, publicKey, privateKey),
+    )
+  if (!ring.keys.has(ring.epoch))
+    throw new Error('The server has no key for the vault current epoch.')
+  rings.set(ns, ring)
+  return ring
+}
+
+/** Decrypts a vault chunk under whichever epoch's key fits, fetching the keys again once if none does. */
+export async function openVaultChunk(
+  ns: string,
+  ring: Keyring,
+  stored: Uint8Array,
+  id: string,
+) {
+  const attempt = async (r: Keyring) => {
+    let last: unknown
+    for (let ep = r.epoch; ep >= 1; ep--) {
+      const key = r.keys.get(ep)
+      if (!key) continue
+      try {
+        return await openChunk(key, ns, stored, id)
+      } catch (e) {
+        last = e
+      }
+    }
+    throw last
+  }
+  try {
+    return await attempt(ring)
+  } catch {
+    return attempt((await keyring(ns, true)) ?? ring)
+  }
 }
 
 /** Creates a vault named name in the user's root. */
@@ -264,19 +316,59 @@ export async function createVault(name: string) {
   })
 }
 
-/** Seals vault ns's key to the person with this email so the owner can invite them. */
+/** Seals every epoch's key of vault ns to the person with this email so the owner can invite them. */
 export async function grantAccess(ns: string, email: string) {
-  const key = await vaultKey(ns)
-  if (!key) throw new Error('This folder is not a vault.')
+  const ring = await keyring(ns, true)
+  if (!ring) throw new Error('This folder is not a vault.')
   const sodium = await getSodium()
   const pk = await keyApi.getPublicKey({ email })
   await keyApi.putNamespaceKeys({
     namespaceId: ns,
-    keys: [
-      {
-        userId: pk.userId,
-        wrappedKey: sodium.crypto_box_seal(key, pk.publicKey),
-      },
-    ],
+    keys: [...ring.keys].map(([epoch, key]) => ({
+      userId: pk.userId,
+      epoch,
+      wrappedKey: sodium.crypto_box_seal(key, pk.publicKey),
+    })),
   })
+}
+
+/**
+ * Starts a new key epoch for vault ns: a fresh random key sealed here to every current member, so uploads from now
+ * on are encrypted under a key a removed member never had. Older files stay readable (lazy rotation, ADR 0012).
+ * Retries when the member list changes or someone rotates at the same moment. Owner or editor only.
+ */
+export async function rotateVault(ns: string, onlyIfRequired = false) {
+  await keyPair() // locked: fail before touching the server
+  const sodium = await getSodium()
+  for (let attempt = 0; ; attempt++) {
+    const { keyEpoch, members, rotationRequired } =
+      await keyApi.listVaultMembers({ namespaceId: ns })
+    if (onlyIfRequired && !rotationRequired) break // someone else rotated already
+    const key = sodium.randombytes_buf(32)
+    try {
+      await keyApi.rotateNamespaceKey({
+        namespaceId: ns,
+        newEpoch: keyEpoch + 1,
+        keys: members.map((m) => ({
+          userId: m.userId,
+          epoch: keyEpoch + 1,
+          wrappedKey: sodium.crypto_box_seal(key, m.publicKey),
+        })),
+      })
+      break
+    } catch (e) {
+      const retry =
+        reasonOf(e) === ErrorReason.STALE_KEY_EPOCH ||
+        ConnectError.from(e).code === Code.FailedPrecondition
+      if (!retry || attempt >= 3) throw e
+    }
+  }
+  rings.delete(ns)
+}
+
+/** Removes a member of vault ns (owner only) and rotates the key, so they cannot decrypt anything uploaded later. */
+export async function removeVaultMember(ns: string, userId: string) {
+  await keyPair() // do not remove someone if we cannot rotate afterwards
+  await shares.removeMember({ namespaceId: ns, userId })
+  await rotateVault(ns)
 }

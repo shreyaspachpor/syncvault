@@ -23,6 +23,10 @@ service KeyService {
   rpc PutNamespaceKeys(PutNamespaceKeysRequest) returns (PutNamespaceKeysResponse);
   // Members only. Works for any namespace the caller belongs to: `encrypted` is false for plain ones.
   rpc GetNamespaceKey(GetNamespaceKeyRequest) returns (GetNamespaceKeyResponse);
+  // Owner or editor. Starts key epoch current+1 with a new key sealed to every current member (ADR 0012).
+  rpc RotateNamespaceKey(RotateNamespaceKeyRequest) returns (RotateNamespaceKeyResponse);
+  // Members only. Every member's role and public key, to seal a rotated key to.
+  rpc ListVaultMembers(ListVaultMembersRequest) returns (ListVaultMembersResponse);
 }
 
 message SetupKeysRequest {
@@ -81,8 +85,11 @@ message CreateVaultResponse {
 }
 
 message NamespaceKey {
+  // Empty in GetNamespaceKeyResponse (the caller's own).
   string user_id = 1;
   bytes wrapped_key = 2;
+  // The key generation, from 1; PutNamespaceKeys accepts epochs up to the vault's current one.
+  uint32 epoch = 3;
 }
 
 message PutNamespaceKeysRequest {
@@ -98,6 +105,39 @@ message GetNamespaceKeyRequest {
 
 message GetNamespaceKeyResponse {
   bool encrypted = 1;
-  // The vault key sealed to the caller's public key; empty when not encrypted.
+  // The current vault key sealed to the caller's public key; empty when not encrypted.
   bytes wrapped_key = 2;
+  // The vault's current key epoch (0 when not encrypted).
+  uint32 key_epoch = 3;
+  // Every epoch's key the caller holds, oldest first, so older content stays readable.
+  repeated NamespaceKey keys = 4;
+  // A member left or was removed and nobody has rotated yet: uploads are refused until someone does.
+  bool rotation_required = 5;
+}
+
+message RotateNamespaceKeyRequest {
+  string namespace_id = 1;
+  // Must be the current epoch plus one; FAILED_PRECONDITION (STALE_KEY_EPOCH) when someone else rotated first.
+  uint32 new_epoch = 2;
+  // The new key sealed to every current member, and only to them; FAILED_PRECONDITION when one is missing.
+  repeated NamespaceKey keys = 3;
+}
+
+message RotateNamespaceKeyResponse {}
+
+message ListVaultMembersRequest {
+  string namespace_id = 1;
+}
+
+message VaultMember {
+  string user_id = 1;
+  string role = 2;
+  // Empty when the member has not set up encryption (cannot happen for a vault member).
+  bytes public_key = 3;
+}
+
+message ListVaultMembersResponse {
+  uint32 key_epoch = 1;
+  repeated VaultMember members = 2;
+  bool rotation_required = 3;
 }

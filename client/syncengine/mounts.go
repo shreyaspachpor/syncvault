@@ -369,11 +369,21 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 		if s.deps.Vaults == nil {
 			return errors.New("this is an encrypted vault and this client has no keys")
 		}
-		key, err := s.deps.Vaults.VaultKey(ctx, m.Namespace)
+		ns, vk := m.Namespace, s.deps.Vaults
+		refresh := func(ctx context.Context) (VaultKeyset, error) { return vk.VaultKeys(ctx, ns) }
+		set, err := refresh(ctx)
 		if err != nil {
 			return fmt.Errorf("vault is locked: %w", err)
 		}
-		vault = &Vault{Key: key, Namespace: m.Namespace}
+		vault = NewVault(ns, set, refresh)
+		if rot, ok := vk.(VaultRotator); ok && !s.readOnly(ns) {
+			vault.Rotate = func(ctx context.Context) error { return rot.RotateIfRequired(ctx, ns) }
+			if set.RotationRequired { // a member left while we were away: rotate now, not at the first upload
+				if err := vault.Rotate(ctx); err == nil {
+					_, _ = vault.refresh(ctx)
+				}
+			}
+		}
 	}
 	fsys := s.root.fs
 	abs := s.root.abs(m.Path)
