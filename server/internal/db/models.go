@@ -94,6 +94,12 @@ type FileVersion struct {
 	CreatedAt       pgtype.Timestamptz
 }
 
+type GcCursor struct {
+	Name      string
+	Position  string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type IdempotencyKey struct {
 	UserID    pgtype.UUID
 	Key       string
