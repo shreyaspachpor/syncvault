@@ -27,6 +27,11 @@ const RoleInterval = time.Minute
 // the user renames or moves it.
 const mountMarker = ".syncvault/mount"
 
+// vaultMarker, inside an encrypted vault's folder, keeps the root engine from ever uploading what is in it: the
+// files there are decrypted plaintext, and the root namespace is not encrypted. It stays after the user loses
+// the vault (or while it is locked), so leftover edits stay local instead of leaking to the server.
+const vaultMarker = ".syncvault/vault"
+
 // readOnlyFS is the disk of a view-only shared folder: files are read-only, so the engine makes a file
 // writable before replacing or removing it (Windows refuses both on a read-only file).
 type readOnlyFS struct{ FS }
@@ -70,6 +75,26 @@ func (e *Engine) mountUnder(p string) bool {
 		return false
 	}
 	return slices.ContainsFunc(ms, func(m localdb.Mount) bool { return strings.HasPrefix(p, m.Path+"/") })
+}
+
+// hasVaultMarker reports whether folder p holds vaultMarker (root engine only).
+func (e *Engine) hasVaultMarker(p string) bool {
+	if e.cfg.Namespace != "" {
+		return false
+	}
+	_, err := e.fs.Stat(e.abs(join(p, vaultMarker)))
+	return err == nil
+}
+
+// underVault reports whether a folder above p holds vaultMarker: p is plaintext from a vault, never uploaded by
+// the root engine.
+func (e *Engine) underVault(p string) bool {
+	for q := path.Dir(p); q != "." && q != "/" && q != ""; q = path.Dir(q) {
+		if e.hasVaultMarker(q) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) isMount(fileID string) bool {
@@ -301,6 +326,22 @@ func (s *Syncer) reconcile(ctx context.Context, refreshRoles bool) {
 			delete(s.failed, ns)
 		}
 	}
+	// Shares lost while their engine was not running (the client was off, or a vault was locked) still have
+	// files on disk from before: clean them up the same way.
+	if des, err := os.ReadDir(filepath.Join(s.cfg.StateDir, "shares")); err == nil {
+		for _, de := range des {
+			ns := de.Name()
+			if _, ok := want[ns]; ok {
+				continue
+			}
+			if _, ok := s.kids[ns]; ok {
+				continue
+			}
+			if p, err := os.ReadFile(filepath.Join(s.stateDir(ns), "path")); err == nil { //nolint:gosec // our state dir
+				s.detach(ns, string(p))
+			}
+		}
+	}
 	for ns, m := range want {
 		if _, ok := s.kids[ns]; ok {
 			continue
@@ -349,8 +390,16 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 	if err := writeFile(fsys, filepath.Join(abs, filepath.FromSlash(mountMarker)), m.Namespace); err != nil {
 		return err
 	}
+	if vault != nil {
+		if err := writeFile(fsys, filepath.Join(abs, filepath.FromSlash(vaultMarker)), m.Namespace); err != nil {
+			return err
+		}
+	}
 	ro := s.readOnly(m.Namespace)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "path"), []byte(m.Path), 0o600); err != nil { // for detach
 		return err
 	}
 	if was, _ := os.ReadFile(filepath.Join(dir, "mode")); string(was) != modeName(ro) { //nolint:gosec // our state dir
@@ -404,7 +453,7 @@ func (s *Syncer) stopAll() {
 }
 
 // detach cleans up after a share the user no longer has: synced, unchanged files go; local edits stay and
-// are handed to the root engine, which syncs them into the user's own folder.
+// are handed to the root engine, which syncs them into the user's own folder. A vault's edits stay local only.
 func (s *Syncer) detach(ns, p string) {
 	fsys, abs, dir := s.root.fs, s.root.abs(p), s.stateDir(ns)
 	if db, err := localdb.Open(filepath.Join(dir, "state.db")); err == nil {
@@ -423,9 +472,15 @@ func (s *Syncer) detach(ns, p string) {
 			}
 		}
 	}
+	_ = os.RemoveAll(dir)
+	if s.root.hasVaultMarker(p) {
+		if des, _ := fsys.ReadDir(abs); len(des) > 1 { // more than .syncvault: local edits to plaintext
+			s.root.log.Warn("left encrypted vault; local edits kept on this computer only, not synced", "path", p)
+			return // the marker stays, so the root engine never uploads them
+		}
+	}
 	removeTree(fsys, filepath.Join(abs, ".syncvault"))
 	_ = fsys.Remove(abs)
-	_ = os.RemoveAll(dir)
 	s.root.NotifyLocal(p)
 	s.root.log.Info("left shared folder", "path", p)
 }
