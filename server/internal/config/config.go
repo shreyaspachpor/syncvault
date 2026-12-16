@@ -29,6 +29,11 @@ type Config struct {
 	QuotaBytesDefault int64
 	// RetentionInterval is how often the trash and version retention job runs.
 	RetentionInterval time.Duration
+	// GC timings (see .env.example): grace and orphan age, and how often each job runs.
+	GCGrace, GCOrphanAge                                   time.Duration
+	GCSweepInterval, GCMarkSweepInterval, GCOrphanInterval time.Duration
+	ScrubInterval                                          time.Duration
+	ScrubSample                                            int32
 	// WatchHeartbeat overrides WatchChanges' 25 s keep-alive; tests only, not read from the environment.
 	WatchHeartbeat time.Duration
 }
@@ -75,6 +80,23 @@ func Load() (Config, error) {
 	if c.QuotaBytesDefault, err = strconv.ParseInt(opt("QUOTA_BYTES_DEFAULT", "5368709120"), 10, 64); err != nil || c.QuotaBytesDefault < 0 {
 		return Config{}, errors.New("QUOTA_BYTES_DEFAULT must be a non-negative number of bytes")
 	}
+	for _, d := range []struct {
+		key, def string
+		dst      *time.Duration
+	}{
+		{"GC_GRACE", "24h", &c.GCGrace}, {"GC_ORPHAN_AGE", "48h", &c.GCOrphanAge},
+		{"GC_INTERVAL", "1h", &c.GCSweepInterval}, {"GC_MARK_SWEEP_INTERVAL", "168h", &c.GCMarkSweepInterval},
+		{"GC_ORPHAN_INTERVAL", "24h", &c.GCOrphanInterval}, {"SCRUB_INTERVAL", "24h", &c.ScrubInterval},
+	} {
+		if *d.dst, err = time.ParseDuration(opt(d.key, d.def)); err != nil || *d.dst <= 0 {
+			return Config{}, fmt.Errorf("%s must be a positive duration such as %s", d.key, d.def)
+		}
+	}
+	sample, err := strconv.ParseInt(opt("SCRUB_SAMPLE", "500"), 10, 32)
+	if err != nil || sample < 0 {
+		return Config{}, errors.New("SCRUB_SAMPLE must be a non-negative integer")
+	}
+	c.ScrubSample = int32(sample) //nolint:gosec // parsed with bitSize 32
 	c.S3PublicEndpoint = opt("S3_PUBLIC_ENDPOINT", c.S3Endpoint)
 	if len(c.JWTSecret) < 32 {
 		return Config{}, errors.New("JWT_SECRET must be at least 32 bytes")
