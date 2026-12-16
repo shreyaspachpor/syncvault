@@ -103,12 +103,13 @@ type IdempotencyKey struct {
 }
 
 type Namespace struct {
-	ID        pgtype.UUID
-	Kind      string
-	OwnerID   pgtype.UUID
-	Encrypted bool
-	CreatedAt pgtype.Timestamptz
-	KeyEpoch  int32
+	ID               pgtype.UUID
+	Kind             string
+	OwnerID          pgtype.UUID
+	Encrypted        bool
+	CreatedAt        pgtype.Timestamptz
+	KeyEpoch         int32
+	RotationRequired bool
 }
 
 type NamespaceKey struct {

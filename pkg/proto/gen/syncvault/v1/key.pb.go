@@ -758,9 +758,11 @@ type GetNamespaceKeyResponse struct {
 	// The vault's current key epoch (0 when not encrypted).
 	KeyEpoch uint32 `protobuf:"varint,3,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
 	// Every epoch's key the caller holds, oldest first, so older content stays readable.
-	Keys          []*NamespaceKey `protobuf:"bytes,4,rep,name=keys,proto3" json:"keys,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Keys []*NamespaceKey `protobuf:"bytes,4,rep,name=keys,proto3" json:"keys,omitempty"`
+	// A member left or was removed and nobody has rotated yet: uploads are refused until someone does.
+	RotationRequired bool `protobuf:"varint,5,opt,name=rotation_required,json=rotationRequired,proto3" json:"rotation_required,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetNamespaceKeyResponse) Reset() {
@@ -819,6 +821,13 @@ func (x *GetNamespaceKeyResponse) GetKeys() []*NamespaceKey {
 		return x.Keys
 	}
 	return nil
+}
+
+func (x *GetNamespaceKeyResponse) GetRotationRequired() bool {
+	if x != nil {
+		return x.RotationRequired
+	}
+	return false
 }
 
 type RotateNamespaceKeyRequest struct {
@@ -1025,11 +1034,12 @@ func (x *VaultMember) GetPublicKey() []byte {
 }
 
 type ListVaultMembersResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	KeyEpoch      uint32                 `protobuf:"varint,1,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
-	Members       []*VaultMember         `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	KeyEpoch         uint32                 `protobuf:"varint,1,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
+	Members          []*VaultMember         `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
+	RotationRequired bool                   `protobuf:"varint,3,opt,name=rotation_required,json=rotationRequired,proto3" json:"rotation_required,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListVaultMembersResponse) Reset() {
@@ -1074,6 +1084,13 @@ func (x *ListVaultMembersResponse) GetMembers() []*VaultMember {
 		return x.Members
 	}
 	return nil
+}
+
+func (x *ListVaultMembersResponse) GetRotationRequired() bool {
+	if x != nil {
+		return x.RotationRequired
+	}
+	return false
 }
 
 var File_syncvault_v1_key_proto protoreflect.FileDescriptor
@@ -1129,13 +1146,14 @@ const file_syncvault_v1_key_proto_rawDesc = "" +
 	"\x04keys\x18\x02 \x03(\v2\x1a.syncvault.v1.NamespaceKeyR\x04keys\"\x1a\n" +
 	"\x18PutNamespaceKeysResponse\";\n" +
 	"\x16GetNamespaceKeyRequest\x12!\n" +
-	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\"\xa5\x01\n" +
+	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\"\xd2\x01\n" +
 	"\x17GetNamespaceKeyResponse\x12\x1c\n" +
 	"\tencrypted\x18\x01 \x01(\bR\tencrypted\x12\x1f\n" +
 	"\vwrapped_key\x18\x02 \x01(\fR\n" +
 	"wrappedKey\x12\x1b\n" +
 	"\tkey_epoch\x18\x03 \x01(\rR\bkeyEpoch\x12.\n" +
-	"\x04keys\x18\x04 \x03(\v2\x1a.syncvault.v1.NamespaceKeyR\x04keys\"\x8b\x01\n" +
+	"\x04keys\x18\x04 \x03(\v2\x1a.syncvault.v1.NamespaceKeyR\x04keys\x12+\n" +
+	"\x11rotation_required\x18\x05 \x01(\bR\x10rotationRequired\"\x8b\x01\n" +
 	"\x19RotateNamespaceKeyRequest\x12!\n" +
 	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12\x1b\n" +
 	"\tnew_epoch\x18\x02 \x01(\rR\bnewEpoch\x12.\n" +
@@ -1147,10 +1165,11 @@ const file_syncvault_v1_key_proto_rawDesc = "" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1d\n" +
 	"\n" +
-	"public_key\x18\x03 \x01(\fR\tpublicKey\"l\n" +
+	"public_key\x18\x03 \x01(\fR\tpublicKey\"\x99\x01\n" +
 	"\x18ListVaultMembersResponse\x12\x1b\n" +
 	"\tkey_epoch\x18\x01 \x01(\rR\bkeyEpoch\x123\n" +
-	"\amembers\x18\x02 \x03(\v2\x19.syncvault.v1.VaultMemberR\amembers2\xc5\x06\n" +
+	"\amembers\x18\x02 \x03(\v2\x19.syncvault.v1.VaultMemberR\amembers\x12+\n" +
+	"\x11rotation_required\x18\x03 \x01(\bR\x10rotationRequired2\xc5\x06\n" +
 	"\n" +
 	"KeyService\x12L\n" +
 	"\tSetupKeys\x12\x1e.syncvault.v1.SetupKeysRequest\x1a\x1f.syncvault.v1.SetupKeysResponse\x12L\n" +

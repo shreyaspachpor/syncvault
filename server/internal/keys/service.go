@@ -272,6 +272,16 @@ func (s *Service) putKeys(ctx context.Context, id auth.Identity, m *v1.PutNamesp
 		puts = append(puts, put{u, int32(k.GetEpoch()), k.GetWrappedKey()}) //nolint:gosec // checked above
 	}
 	return db.InTx(ctx, s.pool, func(q *db.Queries) error {
+		// Under the epoch lock, so a rotation cannot slip between the check and the insert (ADR 0012).
+		cur, err := q.LockNamespaceEpoch(ctx, a.NamespaceID)
+		if err != nil {
+			return err
+		}
+		for _, p := range puts {
+			if p.epoch > cur.KeyEpoch {
+				return staleEpoch("the vault key changed; fetch it again")
+			}
+		}
 		for _, p := range puts {
 			if err := q.UpsertNamespaceKey(ctx, db.UpsertNamespaceKeyParams{NamespaceID: a.NamespaceID, UserID: p.user, Epoch: p.epoch, WrappedKey: p.key}); err != nil {
 				return err
@@ -303,7 +313,7 @@ func (s *Service) GetNamespaceKey(ctx context.Context, req *connect.Request[v1.G
 		if err != nil {
 			return nil, err
 		}
-		out := &v1.GetNamespaceKeyResponse{Encrypted: true, KeyEpoch: uint32(ep.KeyEpoch)} //nolint:gosec // positive
+		out := &v1.GetNamespaceKeyResponse{Encrypted: true, KeyEpoch: uint32(ep.KeyEpoch), RotationRequired: ep.RotationRequired} //nolint:gosec // positive
 		for _, r := range rows {
 			out.Keys = append(out.Keys, &v1.NamespaceKey{Epoch: uint32(r.Epoch), WrappedKey: r.WrappedKey}) //nolint:gosec // positive
 			if r.Epoch == ep.KeyEpoch {
@@ -424,7 +434,7 @@ func (s *Service) ListVaultMembers(ctx context.Context, req *connect.Request[v1.
 		if err != nil {
 			return nil, err
 		}
-		out := &v1.ListVaultMembersResponse{KeyEpoch: uint32(ep.KeyEpoch)} //nolint:gosec // positive
+		out := &v1.ListVaultMembersResponse{KeyEpoch: uint32(ep.KeyEpoch), RotationRequired: ep.RotationRequired} //nolint:gosec // positive
 		for _, r := range rows {
 			out.Members = append(out.Members, &v1.VaultMember{UserId: r.UserID.String(), Role: r.Role, PublicKey: r.PublicKey})
 		}

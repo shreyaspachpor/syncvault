@@ -71,6 +71,11 @@ func precondition(msg string) error {
 	return connect.NewError(connect.CodeFailedPrecondition, errors.New(msg))
 }
 
+func rotationRequired() error {
+	return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_ROTATION_REQUIRED,
+		"a member left this vault; rotate its key before uploading")
+}
+
 func staleEpoch() error {
 	return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH,
 		"the vault key was rotated; fetch the new key and upload again")
@@ -260,6 +265,9 @@ func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUpload
 	}
 	encrypted := ep.Encrypted
 	if encrypted {
+		if ep.RotationRequired {
+			return nil, rotationRequired()
+		}
 		// A client that has not seen the latest rotation must fetch the new key first (ADR 0012).
 		if int64(m.GetKeyEpoch()) != int64(ep.KeyEpoch) {
 			return nil, staleEpoch()

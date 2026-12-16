@@ -31,16 +31,25 @@ VALUES (sqlc.arg(namespace_id), sqlc.arg(user_id), sqlc.arg(epoch), sqlc.arg(wra
 ON CONFLICT (namespace_id, user_id, epoch) DO UPDATE SET wrapped_key = EXCLUDED.wrapped_key;
 
 -- name: GetNamespaceEpoch :one
--- encrypted and the current key epoch.
-SELECT encrypted, key_epoch FROM namespaces WHERE id = $1;
+-- encrypted, the current key epoch and whether a rotation is owed after a member left.
+SELECT encrypted, key_epoch, rotation_required FROM namespaces WHERE id = $1;
 
 -- name: LockNamespaceEpoch :one
--- Read the epoch and block a rotation until the transaction ends.
-SELECT key_epoch FROM namespaces WHERE id = $1 FOR SHARE;
+-- Read the epoch and block a rotation or a removal until the transaction ends.
+SELECT key_epoch, rotation_required FROM namespaces WHERE id = $1 FOR SHARE;
+
+-- name: MarkRotationRequired :exec
+-- A member left a vault: nothing more may be committed under the old key. Takes the row lock exclusively.
+UPDATE namespaces SET rotation_required = true WHERE id = $1 AND encrypted;
+
+-- name: MarkRotationRequiredForUser :exec
+-- Account deletion: every vault the user was a member of (their own namespaces are deleted outright).
+UPDATE namespaces SET rotation_required = true
+WHERE encrypted AND id IN (SELECT namespace_id FROM namespace_members WHERE user_id = $1);
 
 -- name: BumpNamespaceEpoch :execrows
 -- Compare-and-set: zero rows when someone else rotated first.
-UPDATE namespaces SET key_epoch = sqlc.arg(new_epoch) WHERE id = sqlc.arg(id) AND key_epoch = sqlc.arg(new_epoch) - 1 AND encrypted;
+UPDATE namespaces SET key_epoch = sqlc.arg(new_epoch), rotation_required = false WHERE id = sqlc.arg(id) AND key_epoch = sqlc.arg(new_epoch) - 1 AND encrypted;
 
 -- name: ListMemberKeys :many
 -- The caller's sealed key for every epoch they hold.

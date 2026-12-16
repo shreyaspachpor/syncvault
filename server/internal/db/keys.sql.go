@@ -12,7 +12,7 @@ import (
 )
 
 const bumpNamespaceEpoch = `-- name: BumpNamespaceEpoch :execrows
-UPDATE namespaces SET key_epoch = $1 WHERE id = $2 AND key_epoch = $1 - 1 AND encrypted
+UPDATE namespaces SET key_epoch = $1, rotation_required = false WHERE id = $2 AND key_epoch = $1 - 1 AND encrypted
 `
 
 type BumpNamespaceEpochParams struct {
@@ -58,19 +58,20 @@ func (q *Queries) DeleteNamespaceKey(ctx context.Context, arg DeleteNamespaceKey
 }
 
 const getNamespaceEpoch = `-- name: GetNamespaceEpoch :one
-SELECT encrypted, key_epoch FROM namespaces WHERE id = $1
+SELECT encrypted, key_epoch, rotation_required FROM namespaces WHERE id = $1
 `
 
 type GetNamespaceEpochRow struct {
-	Encrypted bool
-	KeyEpoch  int32
+	Encrypted        bool
+	KeyEpoch         int32
+	RotationRequired bool
 }
 
-// encrypted and the current key epoch.
+// encrypted, the current key epoch and whether a rotation is owed after a member left.
 func (q *Queries) GetNamespaceEpoch(ctx context.Context, id pgtype.UUID) (GetNamespaceEpochRow, error) {
 	row := q.db.QueryRow(ctx, getNamespaceEpoch, id)
 	var i GetNamespaceEpochRow
-	err := row.Scan(&i.Encrypted, &i.KeyEpoch)
+	err := row.Scan(&i.Encrypted, &i.KeyEpoch, &i.RotationRequired)
 	return i, err
 }
 
@@ -259,15 +260,41 @@ func (q *Queries) ListVaultMembers(ctx context.Context, namespaceID pgtype.UUID)
 }
 
 const lockNamespaceEpoch = `-- name: LockNamespaceEpoch :one
-SELECT key_epoch FROM namespaces WHERE id = $1 FOR SHARE
+SELECT key_epoch, rotation_required FROM namespaces WHERE id = $1 FOR SHARE
 `
 
-// Read the epoch and block a rotation until the transaction ends.
-func (q *Queries) LockNamespaceEpoch(ctx context.Context, id pgtype.UUID) (int32, error) {
+type LockNamespaceEpochRow struct {
+	KeyEpoch         int32
+	RotationRequired bool
+}
+
+// Read the epoch and block a rotation or a removal until the transaction ends.
+func (q *Queries) LockNamespaceEpoch(ctx context.Context, id pgtype.UUID) (LockNamespaceEpochRow, error) {
 	row := q.db.QueryRow(ctx, lockNamespaceEpoch, id)
-	var key_epoch int32
-	err := row.Scan(&key_epoch)
-	return key_epoch, err
+	var i LockNamespaceEpochRow
+	err := row.Scan(&i.KeyEpoch, &i.RotationRequired)
+	return i, err
+}
+
+const markRotationRequired = `-- name: MarkRotationRequired :exec
+UPDATE namespaces SET rotation_required = true WHERE id = $1 AND encrypted
+`
+
+// A member left a vault: nothing more may be committed under the old key. Takes the row lock exclusively.
+func (q *Queries) MarkRotationRequired(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, markRotationRequired, id)
+	return err
+}
+
+const markRotationRequiredForUser = `-- name: MarkRotationRequiredForUser :exec
+UPDATE namespaces SET rotation_required = true
+WHERE encrypted AND id IN (SELECT namespace_id FROM namespace_members WHERE user_id = $1)
+`
+
+// Account deletion: every vault the user was a member of (their own namespaces are deleted outright).
+func (q *Queries) MarkRotationRequiredForUser(ctx context.Context, userID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, markRotationRequiredForUser, userID)
+	return err
 }
 
 const updatePassphraseWrap = `-- name: UpdatePassphraseWrap :execrows

@@ -111,6 +111,8 @@ message GetNamespaceKeyResponse {
   uint32 key_epoch = 3;
   // Every epoch's key the caller holds, oldest first, so older content stays readable.
   repeated NamespaceKey keys = 4;
+  // A member left or was removed and nobody has rotated yet: uploads are refused until someone does.
+  bool rotation_required = 5;
 }
 
 message RotateNamespaceKeyRequest {
@@ -137,4 +139,5 @@ message VaultMember {
 message ListVaultMembersResponse {
   uint32 key_epoch = 1;
   repeated VaultMember members = 2;
+  bool rotation_required = 3;
 }
