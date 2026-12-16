@@ -404,6 +404,33 @@ func TestTwoDevices(t *testing.T) {
 		waitFor(t, 15*time.Second, "trees converge", converged(a, b))
 	})
 
+	t.Run("bandwidth limit slows transfers and lifts without restart", func(t *testing.T) {
+		waitFor(t, 15*time.Second, "both engines idle", func() bool { return idle(a)() && idle(b)() })
+		a.api.SetBandwidth(256) // KiB/s up from A; B downloads at the same limit
+		b.api.SetBandwidth(256)
+		body := make([]byte, 1<<20)
+		_, _ = rand.Read(body)
+		start := time.Now()
+		if err := os.WriteFile(a.path("limited.bin"), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 60*time.Second, "limited file in B", fileIs(b.path("limited.bin"), body))
+		// 1 MiB (plus encoding overhead) at 256 KiB/s is about 4 s up, and the same down.
+		if d := time.Since(start); d < 3500*time.Millisecond {
+			t.Fatalf("limited transfer took %v, want at least 3.5 s", d)
+		}
+		a.api.SetBandwidth(0)
+		b.api.SetBandwidth(0)
+		_, _ = rand.Read(body)
+		start = time.Now()
+		if err := os.WriteFile(a.path("unlimited.bin"), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 30*time.Second, "unlimited file in B", fileIs(b.path("unlimited.bin"), body))
+		if d := time.Since(start); d > 3*time.Second {
+			t.Fatalf("unlimited transfer took %v", d)
+		}
+	})
 	t.Run("offline edits on both sides make a conflicted copy and converge", func(t *testing.T) {
 		if err := os.WriteFile(a.path("plan.txt"), []byte("v1"), 0o600); err != nil {
 			t.Fatal(err)

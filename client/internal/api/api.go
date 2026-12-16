@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/shreyaspachpor/syncvault/client/internal/throttle"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
 )
@@ -33,6 +34,15 @@ type Client struct {
 	sync   syncvaultv1connect.SyncServiceClient
 	share  syncvaultv1connect.ShareServiceClient
 	keys   syncvaultv1connect.KeyServiceClient
+	// up and down throttle chunk transfers; Namespace copies share them, so one limit covers every engine.
+	up, down *throttle.Limiter
+}
+
+// SetBandwidth limits chunk uploads and, separately, downloads to kbps KiB/s each; 0 is unlimited.
+// It applies at once, also to transfers in flight.
+func (c *Client) SetBandwidth(kbps int) {
+	c.up.SetRate(kbps << 10)
+	c.down.SetRate(kbps << 10)
 }
 
 // Namespace returns a client whose namespace-level calls (the top folder, uploads, the change log and its
@@ -56,6 +66,7 @@ func New(baseURL string, tokens TokenSource) *Client {
 		sync:   syncvaultv1connect.NewSyncServiceClient(hc, baseURL, opts...),
 		share:  syncvaultv1connect.NewShareServiceClient(hc, baseURL, opts...),
 		keys:   syncvaultv1connect.NewKeyServiceClient(hc, baseURL, opts...),
+		up:     &throttle.Limiter{}, down: &throttle.Limiter{},
 	}
 }
 
@@ -220,10 +231,11 @@ func (c *Client) WatchChanges(ctx context.Context, fn func(*v1.WatchChangesRespo
 
 // PutBlob uploads a chunk to a presigned URL with exactly the headers the server signed.
 func (c *Client) PutBlob(ctx context.Context, url string, headers map[string]string, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, c.up.Reader(ctx, bytes.NewReader(body)))
 	if err != nil {
 		return err
 	}
+	req.ContentLength = int64(len(body)) // the throttling wrapper hides the length
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -255,7 +267,7 @@ func (c *Client) GetBlob(ctx context.Context, url string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, &HTTPError{Status: res.StatusCode}
 	}
-	return io.ReadAll(io.LimitReader(res.Body, 8<<20)) // chunks are at most 4 MiB
+	return io.ReadAll(io.LimitReader(c.down.Reader(ctx, res.Body), 8<<20)) // chunks are at most 4 MiB
 }
 
 // HTTPError is a non-2xx answer from the chunk store.
