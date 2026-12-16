@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { errorText, queryClient, shares, useSession } from '../api'
+import { errorText, queryClient, reasonOf, shares, useSession } from '../api'
+import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
 import { grantAccess, removeVaultMember, rotateVault } from '../crypto/keys'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { SharedFolder } from '../gen/syncvault/v1/share_pb'
@@ -48,12 +49,20 @@ export default function ShareDialog({
   const invite = useMutation({
     mutationFn: async () => {
       // A vault's key is sealed to the invitee in this browser first; the server can't do it.
-      if (share?.encrypted) await grantAccess(ns, email.trim())
-      return shares.shareFolder({
-        folderId: folder.id,
-        invites: [{ email: email.trim(), role }],
-        idempotencyKey: crypto.randomUUID(),
-      })
+      for (let attempt = 0; ; attempt++) {
+        if (share?.encrypted) await grantAccess(ns, email.trim())
+        try {
+          return await shares.shareFolder({
+            folderId: folder.id,
+            invites: [{ email: email.trim(), role }],
+            idempotencyKey: crypto.randomUUID(),
+          })
+        } catch (e) {
+          // The key was rotated between sealing and inviting: seal the new key and invite again.
+          if (attempt >= 3 || reasonOf(e) !== ErrorReason.STALE_KEY_EPOCH)
+            throw e
+        }
+      }
     },
     onSuccess: (res) => {
       setCreated(res.namespaceId)

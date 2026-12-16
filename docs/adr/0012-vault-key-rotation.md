@@ -26,16 +26,22 @@ ADR 0010 left a vault's key fixed for life: removing a member deleted their `nam
 - `StartUploadRequest.key_epoch`: for a vault it must equal the current epoch, else `FAILED_PRECONDITION` / `STALE_KEY_EPOCH`. The epoch is stored on the upload session and checked again in the commit transaction under `SELECT ... FOR SHARE` on the namespace row, which a rotation's `UPDATE` waits for, so an upload that started before a rotation cannot commit after it. Content therefore never lands under an epoch older than the one current when it was committed.
 - New `ErrorReason.STALE_KEY_EPOCH`.
 
-### Removal
+### Removal and departure: rotation is required, enforced by the server
 
-- Removing a member is owner only (unchanged). In the clients it is one flow: remove, then rotate to the remaining members. The web share dialog and `syncvault vault remove <name> <email>` do both; each also offers a plain **Rotate key** (`syncvault vault rotate <name>`) for owners and editors.
-- The server does **not** force a rotation after a removal or after a member leaves. If the remover's client dies between the two steps, or a member leaves on their own, the vault stays on the old key until someone with write access rotates. A forced rule ("uploads blocked until rotated") would need a new vault state and a client able to rotate in the background; not done, see known gaps.
+- Removing a member is owner only (unchanged); a member can leave (`LeaveShare`); deleting an account drops its memberships. All three set `namespaces.rotation_required` (migration `00022_rotation_required.sql`) in the same transaction that drops the membership (`RemoveMember`, `LeaveShare`, and `DeleteAccount` for every vault the user belonged to; vaults the user owned are deleted outright).
+- While the flag is set, `StartUpload` and `CommitUpload` on the vault are refused with `FAILED_PRECONDITION` / `ROTATION_REQUIRED`. The commit reads the flag under the same `SELECT ... FOR SHARE` as the epoch, and the flag is set with an `UPDATE` (exclusive), so a session begun before the departure either commits before it or is refused. `RotateNamespaceKey` clears the flag in the same statement as the epoch bump. `GetNamespaceKey` and `ListVaultMembers` expose `rotation_required`, so clients can rotate proactively.
+- Clients rotate by themselves: an owner's or editor's engine that gets `ROTATION_REQUIRED` generates a key, seals it to the members from `ListVaultMembers`, calls `RotateNamespaceKey`, and redoes the upload. If someone else rotated first (`STALE_KEY_EPOCH`, or the flag already cleared) it just refetches the keys. The desktop also checks the flag when it starts a vault mount; the web app checks it when it loads the keys for an upload. Viewers cannot upload, so they never need to. A locked desktop cannot rotate: the upload fails with the locked-vault error, stays queued and is reported in `status`, and goes through after unlocking.
+- The web share dialog and `syncvault vault remove <name> <email>` still rotate straight after removing, so the window is normally empty; the flag covers the cases where they do not run.
+
+### Invite versus rotation
+
+`ShareFolder` on a vault checks, inside its transaction and after taking `FOR SHARE` on the namespace row, that every invitee holds a sealed key at the current epoch. `RotateNamespaceKey` takes the row exclusively (the compare-and-set `UPDATE`) and then reads the members. So the two serialise: if the invite commits first, the rotation sees the new member without a key in its set and fails `FAILED_PRECONDITION`, and the rotating client lists members again and retries; if the rotation commits first, the invite fails with `STALE_KEY_EPOCH` (the invitee has keys, but only for older epochs) and the inviting client seals the new key (`GrantAccess` seals every epoch) and invites again. The CLI and the web dialog both do that retry. `PutNamespaceKeys` also runs under the epoch lock. Lock order is always tree locks, then the epoch row, so these cannot deadlock.
 
 ### Clients
 
 - Desktop (`syncengine.Vault`) holds a keyset (current epoch and all keys) and a `Refresh` callback that fetches the keys again. New chunks and file hashes use one epoch snapshot per upload; `StartUpload` carries it. On `STALE_KEY_EPOCH` at start or commit, or when no key opens a downloaded chunk, the engine refreshes and redoes the work under the new key. `vault.Manager` gains `VaultKeys`, `Rotate` and `RemoveMember`; `GrantAccess` seals every epoch.
 - Web (`src/crypto/keys.ts`) caches a keyring per vault, decrypts by trying epochs, uploads under the current one and, on `STALE_KEY_EPOCH`, fetches the keys and redoes the upload once.
-- The simulator rotates vault keys in even seeds. The in-memory server accepts any epoch's key for chunk validity, refuses old-epoch uploads and sessions, and the run still checks every device against the server and that no stored chunk holds plaintext.
+- The simulator rotates vault keys in even seeds and has members leave. The in-memory server accepts any epoch's key for chunk validity, refuses old-epoch uploads and sessions and uploads while a rotation is owed, and reports any chunk committed after a departure that opens under a key the leaver held; the run also checks every device against the server and that no stored chunk holds plaintext.
 
 ## Consequences
 

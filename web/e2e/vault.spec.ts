@@ -299,4 +299,48 @@ test('rotate a vault key, upload from a stale tab, and remove a member', async (
   expect(await download(owner, 'old.txt')).toBe(`${CANARY} epoch one`)
   await member.goto('/shared')
   await expect(member.getByRole('link', { name: 'Rotating' })).toBeHidden()
+
+  // Invite the member again, then remove them from another session without rotating (as a crashed client or
+  // a member leaving would): the server refuses uploads until someone rotates, and the web app does it itself.
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByLabel('Select Rotating').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  const again = owner.getByRole('dialog')
+  await again.getByLabel('Email').fill(memberEmail)
+  await again.getByLabel('Role').selectOption('editor')
+  await again.getByRole('button', { name: 'Invite' }).click()
+  await expect(again.getByRole('listitem', { name: memberEmail })).toBeVisible()
+  await again.getByRole('button', { name: 'Done' }).click()
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
+  await expect(row(owner, 'old.txt')).toBeVisible()
+
+  const other = await owner.context().newPage()
+  await other.goto('/')
+  await expect(row(other, 'Rotating')).toBeVisible()
+  const ns = await other.evaluate(async (memberEmail) => {
+    const api = await import('/src/api.ts')
+    const folder = (await api.shares.listSharedWithMe({})).folders.find(
+      (f) => f.mountName === 'Rotating',
+    )!
+    const m = (
+      await api.shares.listMembers({ namespaceId: folder.namespaceId })
+    ).members.find((m) => m.email === memberEmail)!
+    await api.shares.removeMember({
+      namespaceId: folder.namespaceId,
+      userId: m.userId,
+    })
+    return folder.namespaceId
+  }, memberEmail)
+  await other.close()
+
+  await upload(owner, 'auto.txt', `${CANARY} epoch five`)
+  expect(await download(owner, 'auto.txt')).toBe(`${CANARY} epoch five`)
+  const state = await owner.evaluate(async (ns) => {
+    const api = await import('/src/api.ts')
+    const k = await api.keys.getNamespaceKey({ namespaceId: ns })
+    return { epoch: k.keyEpoch, required: k.rotationRequired }
+  }, ns)
+  expect(state).toEqual({ epoch: 4, required: false })
 })

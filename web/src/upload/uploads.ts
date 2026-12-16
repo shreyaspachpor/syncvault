@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { errorText, queryClient, reasonOf, uploads } from '../api'
 import { sealChunk } from '../crypto/chunk'
 import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
-import { keyring } from '../crypto/keys'
+import { keyring, rotateVault } from '../crypto/keys'
 import { encodeChunk } from './hashing'
 import { dropPending, savePending, type Pending } from './pending'
 import type { WorkerChunk, WorkerIn, WorkerOut } from './upload.worker'
@@ -86,7 +86,12 @@ type Vault = NonNullable<WorkerIn['vault']> & { epoch: number }
 
 /** The vault an upload into namespace ns goes to, if ns is a vault (throws while it is locked). */
 async function vaultOf(ns: string): Promise<Vault | undefined> {
-  const ring = await keyring(ns)
+  let ring = await keyring(ns)
+  if (ring?.rotationRequired) {
+    // A member left: rotate now (needs owner or editor; a viewer cannot upload anyway).
+    await rotateVault(ns, true).catch(() => {})
+    ring = await keyring(ns, true)
+  }
   const key = ring?.keys.get(ring.epoch)
   return ring && key ? { key, namespaceId: ns, epoch: ring.epoch } : undefined
 }
@@ -235,7 +240,8 @@ function uploadOne(
   namespaceId = '',
 ) {
   return runJob(job, async (signal, setSession) => {
-    // After a key rotation the server refuses the old epoch: fetch the new keys and encrypt again, once.
+    // After a key rotation the server refuses the old epoch: fetch the new keys and encrypt again. After a member
+    // left it refuses every upload until the key is rotated: rotate (we are an owner or editor) and go again.
     for (let attempt = 0; ; attempt++) {
       let session = ''
       try {
@@ -249,11 +255,19 @@ function uploadOne(
           (id) => setSession((session = id)),
         )
       } catch (e) {
-        if (attempt > 0 || reasonOf(e) !== ErrorReason.STALE_KEY_EPOCH) throw e
+        const reason = reasonOf(e)
+        if (
+          attempt >= 3 ||
+          (reason !== ErrorReason.STALE_KEY_EPOCH &&
+            reason !== ErrorReason.ROTATION_REQUIRED)
+        )
+          throw e
         if (session) {
           uploads.abortUpload({ sessionId: session }).catch(() => {})
           await dropPending(session)
         }
+        if (reason === ErrorReason.ROTATION_REQUIRED)
+          await rotateVault(namespaceId, true)
         await keyring(namespaceId, true)
         update(job.id, { status: 'hashing' })
       }

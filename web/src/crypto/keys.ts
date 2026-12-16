@@ -46,7 +46,12 @@ export function subscribeLock(l: () => void) {
 const changed = () => listeners.forEach((l) => l())
 
 /** A vault's keys: the current epoch and the key of every epoch this user can open (ADR 0012). */
-export type Keyring = { epoch: number; keys: Map<number, Uint8Array> }
+export type Keyring = {
+  epoch: number
+  keys: Map<number, Uint8Array>
+  /** A member left and nobody has rotated yet: uploads are refused until someone does. */
+  rotationRequired: boolean
+}
 const rings = new Map<string, Keyring>()
 
 export function lock() {
@@ -256,7 +261,11 @@ export async function keyring(ns: string, refresh = false) {
   const { privateKey, publicKey } = await keyPair()
   const sodium = await getSodium()
   const res = await keyApi.getNamespaceKey({ namespaceId: ns })
-  const ring: Keyring = { epoch: res.keyEpoch, keys: new Map() }
+  const ring: Keyring = {
+    epoch: res.keyEpoch,
+    keys: new Map(),
+    rotationRequired: res.rotationRequired,
+  }
   for (const k of res.keys)
     ring.keys.set(
       k.epoch,
@@ -328,13 +337,13 @@ export async function grantAccess(ns: string, email: string) {
  * on are encrypted under a key a removed member never had. Older files stay readable (lazy rotation, ADR 0012).
  * Retries when the member list changes or someone rotates at the same moment. Owner or editor only.
  */
-export async function rotateVault(ns: string) {
+export async function rotateVault(ns: string, onlyIfRequired = false) {
   await keyPair() // locked: fail before touching the server
   const sodium = await getSodium()
   for (let attempt = 0; ; attempt++) {
-    const { keyEpoch, members } = await keyApi.listVaultMembers({
-      namespaceId: ns,
-    })
+    const { keyEpoch, members, rotationRequired } =
+      await keyApi.listVaultMembers({ namespaceId: ns })
+    if (onlyIfRequired && !rotationRequired) break // someone else rotated already
     const key = sodium.randombytes_buf(32)
     try {
       await keyApi.rotateNamespaceKey({
