@@ -1,0 +1,2 @@
+# TLS_MODE=internal: certificate from Caddy's own CA, for local tests with DOMAIN=localhost.
+tls internal

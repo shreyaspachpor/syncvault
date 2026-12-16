@@ -1,0 +1,21 @@
+# API server image. Build from the repo root: docker build -f deploy/Dockerfile.server .
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+# The workspace needs every module's go.mod, so the whole tree is copied (.dockerignore trims it).
+COPY go.work ./
+COPY pkg ./pkg
+COPY server ./server
+COPY client ./client
+COPY sim ./sim
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -ldflags='-s -w' -o /out/server ./server/cmd/server
+
+FROM alpine:3.22
+RUN adduser -D -u 10001 syncvault
+COPY --from=build /out/server /usr/local/bin/server
+USER syncvault
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1
+ENTRYPOINT ["server"]
