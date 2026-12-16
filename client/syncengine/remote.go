@@ -177,6 +177,9 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 	if err != nil {
 		return err
 	}
+	if ent, known, err = e.db.ByFileID(id); err != nil { // placing the folders above may have placed this item too
+		return err
+	}
 	if e.ign.Match(p, f.GetIsDir()) {
 		e.log.Debug("remote change skipped: ignored", "path", p)
 		return nil
@@ -184,11 +187,11 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 	if !known && f.GetIsDir() { // the state may still give p to another item that has since moved or gone on the server: settle that first
 		if other, ok, err := e.db.Get(p); err != nil {
 			return err
-		} else if ok && other.FileID != id && !e.placing[other.FileID] {
-			e.placing[id], e.placing[other.FileID] = true, true
+		} else if ok && other.FileID != id && !e.placing["occ:"+other.FileID] {
+			e.placing["occ:"+id], e.placing["occ:"+other.FileID] = true, true
 			err := e.recheck(ctx, other.FileID)
-			delete(e.placing, id)
-			delete(e.placing, other.FileID)
+			delete(e.placing, "occ:"+id)
+			delete(e.placing, "occ:"+other.FileID)
 			if err != nil {
 				return err
 			}
@@ -288,6 +291,11 @@ func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
 		delete(e.placing, mover.FileID)
 		if err != nil {
 			return err
+		}
+		if cur, ok, err := e.db.ByFileID(mover.FileID); err != nil {
+			return err
+		} else if !ok || cur.Path != from { // settling the other item placed this one too
+			return errPlaced
 		}
 	}
 	if st, err := e.fs.Stat(e.abs(to)); err == nil && st.IsDir() { // a folder already lives at the destination
@@ -612,18 +620,6 @@ func (e *Engine) merkleResync(ctx context.Context) error {
 			if ent, ok, err := e.db.Get(c.Path); err != nil {
 				return err
 			} else if ok {
-				if c.Kind == merkle.Removed { // gone from this path, but maybe moved: move it here too, edits inside and all
-					info, err := e.api.Stat(ctx, ent.FileID)
-					if err == nil {
-						if err := e.applyOne(ctx, ent.FileID, info, false); err != nil {
-							return err
-						}
-						continue
-					}
-					if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-						return err
-					}
-				}
 				if err := e.removeLocal(ent); err != nil {
 					return err
 				}

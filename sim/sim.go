@@ -487,9 +487,27 @@ func (w *world) quiesce() error {
 	for _, d := range w.devs {
 		d.api.calm = true
 	}
-	time.Sleep(syncengine.MerkleInterval + time.Second) // every device rescans its disk and runs a Merkle resync
-	// Quiet means three rounds, a minute apart (past retry backoffs, held-back deletes and the 60 s poll),
-	// in which nothing changed on the server or any disk and no step failed.
+	// The 6-hourly Merkle resync is the safety net for any bug in incremental sync: run it until a whole cycle
+	// changes nothing (at most 4 cycles).
+	prev := ""
+	for range 4 {
+		time.Sleep(syncengine.MerkleInterval + time.Second) // every device rescans its disk and runs a Merkle resync
+		if err := w.untilQuiet(); err != nil {
+			return err
+		}
+		snap := w.snapshot()
+		if snap == prev {
+			return nil
+		}
+		prev = snap
+	}
+	return errors.New("the Merkle resync keeps finding changes")
+}
+
+// untilQuiet steps every device until nothing changes. Quiet means
+// three rounds, a minute apart (past retry backoffs, held-back deletes and the 60 s poll), in which nothing
+// changed on the server or any disk and no step failed.
+func (w *world) untilQuiet() error {
 	last, idle := "", 0
 	for range 400 {
 		failed := false
