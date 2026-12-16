@@ -263,3 +263,106 @@ func TestVaultKeyRotationOnDesktop(t *testing.T) {
 	waitFor(t, 90*time.Second, "alice gets dave's file", fileIs(alice.path("Rotating/after3.txt"), []byte("dave under epoch three")))
 	waitFor(t, 90*time.Second, "bob gets dave's file", fileIs(bob.path("Rotating/after3.txt"), []byte("dave under epoch three")))
 }
+
+// TestVaultAutoRotatesAfterLeave: a member leaves while two desktops sync; the server refuses uploads until the
+// key is rotated, an editor's engine rotates by itself on the refusal, and the leaver's key opens nothing new.
+func TestVaultAutoRotatesAfterLeave(t *testing.T) {
+	ctx := t.Context()
+	alice, bob, carol := newUser(t, "Alice"), newUser(t, "Bob"), newUser(t, "Carol")
+	mgrs := map[*user]*vault.Manager{}
+	for _, u := range []*user{alice, bob, carol} {
+		mgrs[u] = u.manager()
+		u.vaults = mgrs[u]
+		if _, err := mgrs[u].Setup(ctx, "correct horse battery"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ns, _, err := mgrs[alice].CreateVault(ctx, "Leaving")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vc := api.New(serverURL, staticToken(alice.token))
+	alice.run(t)
+	waitFor(t, 30*time.Second, "alice's vault folder", func() bool {
+		st, err := os.Stat(alice.path("Leaving"))
+		return err == nil && st.IsDir()
+	})
+	var mount string
+	list, _ := vc.ListSharedWithMe(ctx)
+	for _, f := range list {
+		if f.GetNamespaceId() == ns {
+			mount = f.GetMountId()
+		}
+	}
+	for _, u := range []*user{bob, carol} {
+		if err := mgrs[alice].GrantAccess(ctx, ns, u.email); err != nil {
+			t.Fatal(err)
+		}
+		if err := vc.ShareFolder(ctx, mount, &v1.Invite{Email: u.email, Role: "editor"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bob.run(t)
+	carol.run(t)
+	old := bytes.Repeat([]byte("before the departure "), 40_000)
+	if err := os.WriteFile(alice.path("Leaving/old.bin"), old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 60*time.Second, "bob gets the old file", fileIs(bob.path("Leaving/old.bin"), old))
+	waitFor(t, 60*time.Second, "carol gets the old file", fileIs(carol.path("Leaving/old.bin"), old))
+	carolKeys, err := mgrs[carol].VaultKeys(ctx, ns)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := carol.shares.LeaveShare(ctx, connect.NewRequest(&v1.LeaveShareRequest{NamespaceId: ns})); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := mgrs[alice].VaultKeys(ctx, ns); err != nil || !set.RotationRequired || set.Epoch != 1 {
+		t.Fatalf("after leaving: %+v %v", set, err)
+	}
+
+	// Bob's next upload hits the refusal; his engine rotates and goes on, and alice's engine follows.
+	fresh := bytes.Repeat([]byte("after the departure "), 40_000)
+	if err := os.WriteFile(bob.path("Leaving/new.bin"), fresh, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 90*time.Second, "alice gets bob's new file", fileIs(alice.path("Leaving/new.bin"), fresh))
+	set, err := mgrs[alice].VaultKeys(ctx, ns)
+	if err != nil || set.RotationRequired || set.Epoch != 2 {
+		t.Fatalf("after the automatic rotation: %+v %v", set, err)
+	}
+	if err := os.WriteFile(alice.path("Leaving/more.txt"), []byte("alice keeps going"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 60*time.Second, "bob gets alice's file", fileIs(bob.path("Leaving/more.txt"), []byte("alice keeps going")))
+
+	// The leaver's key (epoch 1) opens the old file's chunks and nothing uploaded since.
+	es, err := vc.Namespace(ns).ListFolder(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := map[string]bool{}
+	for _, e := range es {
+		if e.GetIsDir() {
+			continue
+		}
+		plan, err := vc.GetDownloadPlan(ctx, e.GetId())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range plan.GetChunks() {
+			res, err := http.Get(c.GetUrl()) //nolint:noctx,gosec // test helper, presigned URL from the server under test
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			_, err = crypto.DecryptChunk(carolKeys.Keys[1], body, []byte(ns))
+			opened[e.GetName()] = opened[e.GetName()] || err == nil
+		}
+	}
+	if !opened["old.bin"] || opened["new.bin"] || opened["more.txt"] {
+		t.Fatalf("what the leaver's key opens: %v", opened)
+	}
+}

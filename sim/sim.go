@@ -188,7 +188,7 @@ func (d *device) keyset(_ context.Context) (syncengine.VaultKeyset, error) {
 	if d.offline && !d.api.calm {
 		return syncengine.VaultKeyset{}, errUnavailable
 	}
-	set := syncengine.VaultKeyset{Epoch: d.w.srv.Epoch(), Keys: map[uint32]crypto.Key{}}
+	set := syncengine.VaultKeyset{Epoch: d.w.srv.Epoch(), Keys: map[uint32]crypto.Key{}, RotationRequired: d.w.srv.RotationRequired()}
 	for ep := uint32(1); ep <= set.Epoch; ep++ {
 		k, err := crypto.OpenVaultKey(d.kp, d.sealed[ep-1])
 		if err != nil {
@@ -206,6 +206,29 @@ func (w *world) rotate() {
 	if d.offline {
 		return
 	}
+	w.doRotate(d)
+}
+
+// memberLeaves models a member being removed or leaving: they keep the keys of every epoch so far, and the
+// server then refuses uploads until some device rotates (which the engines do by themselves on the refusal).
+func (w *world) memberLeaves() {
+	w.faults["members left"]++
+	w.note("USER a member leaves the vault at epoch %d", len(w.keys))
+	w.srv.MemberLeft(slices.Clone(w.keys))
+}
+
+// rotateIfRequired is a device's Rotate hook: it rotates when a departure owes one and does nothing otherwise.
+func (d *device) rotateIfRequired(_ context.Context) error {
+	if d.offline && !d.api.calm {
+		return errUnavailable
+	}
+	if d.w.srv.RotationRequired() {
+		d.w.doRotate(d)
+	}
+	return nil
+}
+
+func (w *world) doRotate(d *device) {
 	k := w.newKey()
 	for _, o := range w.devs {
 		if err := o.seal(k); err != nil {
@@ -241,6 +264,7 @@ func (d *device) boot() error {
 			set = syncengine.VaultKeyset{Epoch: 1, Keys: map[uint32]crypto.Key{1: d.w.keys[0]}}
 		}
 		cfg.Vault = syncengine.NewVault(memserver.Namespace, set, d.keyset)
+		cfg.Vault.Rotate = d.rotateIfRequired
 	}
 	e, err := syncengine.New(cfg,
 		syncengine.Deps{FS: d.fs, Clock: d, API: d.api, Store: d.db, Logger: d.logger()})
@@ -281,6 +305,9 @@ func (w *world) randPath() string {
 func (w *world) op() {
 	if w.keys != nil && w.krng.IntN(100) < 4 { // keys stream: rotating does not shift the devices' random choices
 		w.rotate()
+	}
+	if w.keys != nil && w.krng.IntN(100) < 3 {
+		w.memberLeaves()
 	}
 	d := w.devs[w.rng.IntN(len(w.devs))]
 	switch r := w.rng.IntN(100); {

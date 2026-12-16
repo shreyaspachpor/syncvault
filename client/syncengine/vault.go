@@ -15,6 +15,9 @@ import (
 type VaultKeyset struct {
 	Epoch uint32
 	Keys  map[uint32]crypto.Key
+	// RotationRequired is set when a member left the vault and nobody has rotated the key yet: uploads are
+	// refused until a member's client rotates (ADR 0012).
+	RotationRequired bool
 }
 
 // Vault makes an engine sync an end-to-end encrypted namespace (ADR 0010): chunk IDs are keyed with the vault
@@ -25,6 +28,9 @@ type Vault struct {
 	Namespace string
 	// Refresh fetches the keys again after a key rotation (ADR 0012); nil for a vault that never rotates.
 	Refresh func(ctx context.Context) (VaultKeyset, error)
+	// Rotate starts a new key epoch when one is owed after a member left; nil when this client cannot (read-only
+	// share, or no key access). It must return nil when someone else already rotated.
+	Rotate func(ctx context.Context) error
 
 	mu  sync.RWMutex
 	set VaultKeyset
