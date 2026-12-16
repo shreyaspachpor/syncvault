@@ -6,7 +6,7 @@ Go server and desktop client, React web app, PostgreSQL, SeaweedFS (S3 API) and 
 
 ## Status
 
-**CP7 done: conflicts, moves and the deterministic simulator.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, and a seeded multi-device simulator (10,000 seeds pass; `make sim SEED=<n>` replays one). Next: sharing, public links and quotas (CP8). See the [progress log](docs/progress.md) for details and benchmarks.
+**CP8 done: sharing, public links and quotas.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders with viewer and editor roles on web and desktop, public links with password, expiry and download limits, and per-account storage quotas. Next: garbage collection, observability and performance (CP9). See the [progress log](docs/progress.md) for details and benchmarks.
 
 ## Run it locally
 

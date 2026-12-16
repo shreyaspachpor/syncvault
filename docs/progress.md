@@ -245,3 +245,35 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - The change stream is modelled as direct, sometimes-delayed notifications, not `WatchChanges`.
 
 **Benchmarks:** the simulator runs ~0.1 s per seed on one core (10,000 seeds in about 17 minutes).
+
+## CP8: Sharing, public links and quotas (2026-12-16)
+
+**Built**
+
+- Contracts: `ShareService`, `LinkService` and `AccountService`, `MoveRequest.new_namespace_id`, and `FileInfo.mount_namespace_id` to mark mounts. Migration 00004.
+- Sharing: a shared folder's subtree moves into its own namespace in one transaction (its chunks are copied server-side first). The folder becomes the owner's mount; each member gets a mount at the top of their root, renamed `Photos (from Asha)` on a clash. Viewer and editor roles, role changes, removing members and leaving a share. Nested shares are refused.
+- `WatchChanges` follows memberships: a stream starts watching a namespace as soon as the user is added and drops it when they are removed (Valkey `user:{id}:memberships`).
+- Moves into and out of shares, with write access needed at both ends.
+- Public links at `/s/{token}`: server-rendered HTML with no JavaScript, hashed tokens, argon2id passwords with an HMAC unlock cookie, expiry, download limit, revoke, per-IP rate limits, and downloads that check every chunk's hash. Every failure is a bare 404.
+- Quotas: checked at `StartUpload` and charged atomically at commit; an overrun rolls the whole commit back (`QUOTA_EXCEEDED`). The web app's storage bar shows used, quota, and savings from dedup and compression.
+- Account deletion after re-authentication by password or passkey.
+- Web: share dialog, Shared with me, link creation and management, and storage settings. Viewer folders hide every write action.
+- Desktop: one sync engine per mount, each under `<StateDir>/shares/<namespace>`. In view-only mounts the files are read-only on disk, and a local edit is undone from the server's copy.
+- Tests: an integration test calls every RPC as owner, editor, viewer and outsider (`TestSharePermissionsForEveryRPC`). Other integration tests cover membership changes, cross-namespace moves, quotas, links and account deletion. The client integration tests cover shared folders on desktop, and Playwright covers sharing, links, settings and account deletion.
+
+**Decisions for your review** (made autonomously; details in ADR 0008)
+
+- A mount is a `files` row with `mount_namespace_id` set, so mounts list, rename and sync like folders.
+- Sharing copies chunk objects into the new namespace (`CopyObject`) so that every storage key keeps its namespace prefix for CP9's GC. The cost is one server-side copy per chunk the first time a folder is shared.
+- A cross-namespace move gives items new ids; their history stays in the source's trash for 30 days.
+- `CreateLink` ignores `idempotency_key`: storing a replay would keep the token in plain text.
+- The owner is charged for a newly shared folder without a quota check, so sharing never fails on quota.
+- New setting: `QUOTA_BYTES_DEFAULT` (5 GiB).
+
+**Known gaps**
+
+- Chunk copies released by sharing or by cross-namespace moves count toward quota until chunk GC removes them (CP9). The same goes for chunk objects left behind by a deleted account.
+- Invites must name existing accounts; there are no email invitations.
+- Read-only view mounts were exercised on Windows (read-only attribute) and in MemFS; Linux and macOS permission bits are CI-checked only.
+
+**Benchmarks:** none new in this checkpoint; sharing cost scales with the number of chunks in the folder.

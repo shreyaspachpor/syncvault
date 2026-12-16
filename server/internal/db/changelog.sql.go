@@ -94,7 +94,7 @@ func (q *Queries) CurrentSeq(ctx context.Context, namespaceID pgtype.UUID) (int6
 }
 
 const fileInfosByIDs = `-- name: FileInfosByIDs :many
-SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at FROM file_info WHERE id = ANY($1::uuid[])
+SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at, mount_namespace_id FROM file_info WHERE id = ANY($1::uuid[])
 `
 
 // Current state, including items in the trash.
@@ -119,6 +119,7 @@ func (q *Queries) FileInfosByIDs(ctx context.Context, ids []pgtype.UUID) ([]File
 			&i.CreatedAt,
 			&i.ContentHash,
 			&i.ModifiedAt,
+			&i.MountNamespaceID,
 		); err != nil {
 			return nil, err
 		}

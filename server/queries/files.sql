@@ -86,3 +86,27 @@ ON CONFLICT (user_id, key) DO UPDATE
 
 -- name: PurgeIdempotent :exec
 DELETE FROM idempotency_keys WHERE user_id = $1 AND created_at <= now() - interval '24 hours';
+
+-- name: LiveSubtree :many
+-- The item and its live descendants, parents before children (cross-namespace moves).
+WITH RECURSIVE sub AS (
+    SELECT f.id, f.parent_id, f.name, f.is_dir, f.current_version, f.size, f.mount_namespace_id, 0 AS depth
+    FROM files f WHERE f.id = $1 AND f.deleted_at IS NULL
+    UNION ALL
+    SELECT f.id, f.parent_id, f.name, f.is_dir, f.current_version, f.size, f.mount_namespace_id, sub.depth + 1
+    FROM files f JOIN sub ON f.parent_id = sub.id WHERE f.deleted_at IS NULL
+)
+SELECT id, parent_id, name, is_dir, current_version, size, (mount_namespace_id IS NOT NULL)::boolean AS is_mount
+FROM sub ORDER BY depth, id;
+
+-- name: CurrentChunksOf :many
+-- The chunks of the current versions of the given files, with how often each is referenced.
+SELECT c.hash, c.size, c.stored_size, c.encoding, c.storage_key, count(*)::bigint AS n
+FROM files f
+JOIN file_versions fv ON fv.file_id = f.id AND fv.version_no = f.current_version
+JOIN version_chunks vc ON vc.version_id = fv.id
+JOIN chunks c ON c.namespace_id = f.namespace_id AND c.hash = vc.chunk_hash
+WHERE f.id = ANY(sqlc.arg(ids)::uuid[])
+GROUP BY c.hash, c.size, c.stored_size, c.encoding, c.storage_key
+ORDER BY c.hash;
+

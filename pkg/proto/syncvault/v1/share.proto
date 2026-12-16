@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ShareService shares folders between users. Sharing moves the folder's subtree into a new
+// "shared" namespace mounted at the same path in the owner's tree; each member gets a mount
+// at the top of their root. Owner-only actions are checked server-side.
+service ShareService {
+  // Owner only (of the folder's namespace). Idempotent per folder: sharing an already shared
+  // folder adds the invited members to its namespace.
+  rpc ShareFolder(ShareFolderRequest) returns (ShareFolderResponse);
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  // Owner only.
+  rpc UpdateMemberRole(UpdateMemberRoleRequest) returns (UpdateMemberRoleResponse);
+  // Owner only; removing yourself as owner is not allowed (use LeaveShare as a member).
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse);
+  rpc ListSharedWithMe(ListSharedWithMeRequest) returns (ListSharedWithMeResponse);
+  // Members only; deletes the caller's mount.
+  rpc LeaveShare(LeaveShareRequest) returns (LeaveShareResponse);
+}
+
+message Invite {
+  string email = 1;
+  // "editor" or "viewer".
+  string role = 2;
+}
+
+message Member {
+  string user_id = 1;
+  string email = 2;
+  string display_name = 3;
+  // "owner", "editor" or "viewer".
+  string role = 4;
+  google.protobuf.Timestamp added_at = 5;
+}
+
+message SharedFolder {
+  string namespace_id = 1;
+  // Where the share appears in the caller's root ("Photos" or "Photos (from Asha)").
+  string mount_name = 2;
+  // The file id of the mount point in the caller's tree (a folder entry that points at namespace_id).
+  string mount_id = 3;
+  string owner_display_name = 4;
+  // The caller's role.
+  string role = 5;
+}
+
+message ShareFolderRequest {
+  string folder_id = 1;
+  repeated Invite invites = 2;
+  string idempotency_key = 3;
+}
+
+message ShareFolderResponse {
+  string namespace_id = 1;
+  repeated Member members = 2;
+}
+
+message ListMembersRequest {
+  string namespace_id = 1;
+}
+
+message ListMembersResponse {
+  repeated Member members = 1;
+}
+
+message UpdateMemberRoleRequest {
+  string namespace_id = 1;
+  string user_id = 2;
+  string role = 3;
+}
+
+message UpdateMemberRoleResponse {
+  Member member = 1;
+}
+
+message RemoveMemberRequest {
+  string namespace_id = 1;
+  string user_id = 2;
+}
+
+message RemoveMemberResponse {}
+
+message ListSharedWithMeRequest {}
+
+message ListSharedWithMeResponse {
+  repeated SharedFolder folders = 1;
+}
+
+message LeaveShareRequest {
+  string namespace_id = 1;
+}
+
+message LeaveShareResponse {}

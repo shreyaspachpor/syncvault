@@ -196,7 +196,7 @@ All IDs are UUIDv7 from PostgreSQL 18's uuidv7() unless noted; every table has `
 | `devices` | `id`, `user_id`, `name`, `platform`, `client_version`, `last_seen_at`, `revoked_at` | One row per installed client or browser |
 | `namespaces` | `id`, `kind` (`root` or `shared`), `owner_id`, `encrypted` (bool) |  |
 | `namespace_members` | `namespace_id`, `user_id`, `role` (`owner`, `editor`, `viewer`), `mount_parent_id`, `mount_name` | Where a shared namespace appears in the member's root tree |
-| `files` | `id`, `namespace_id`, `parent_id` (null at root), `name`, `is_dir`, `current_version`, `size`, `deleted_at` | Unique (`namespace_id`, `parent_id`, lower(`name`)) where not deleted |
+| `files` | `id`, `namespace_id`, `parent_id` (null at root), `name`, `is_dir`, `current_version`, `size`, `deleted_at`, `mount_namespace_id` (set on a mount: a folder that stands for a shared namespace, ADR 0008) | Unique (`namespace_id`, `parent_id`, lower(`name`)) where not deleted |
 | `file_versions` | `id`, `file_id`, `version_no`, `size`, `content_hash`, `created_by_user`, `created_by_device`, `origin` (`upload`, `restore`, `conflict`) | Unique (`file_id`, `version_no`); `content_hash` = BLAKE3 of the ordered chunk hash list |
 | `version_chunks` | `version_id`, `idx`, `chunk_hash`, `offset`, `length` | Primary key (`version_id`, `idx`) |
 | `chunks` | `namespace_id`, `hash`, `size`, `stored_size`, `encoding` (`raw` or `zstd`), `storage_key`, `ref_count`, `last_referenced_at` | Primary key (`namespace_id`, `hash`); dedup happens per namespace; `stored_size` is what quotas count (ADR 0005) |
@@ -271,7 +271,7 @@ The server is the single source of truth: every file has a version number that o
 ### Renames and moves
 
 - If the watcher sees a delete and a create with the same content hash within 2 seconds in one namespace, the client sends `Move` instead of re-uploading.
-- `Move(file_id, new_parent_id, new_name, base_version)` appends a `move` change. Moving into another namespace (such as a shared folder) copies chunk objects server-side with S3 `CopyObject` when the target lacks them, creates the file there, then deletes the source.
+- `Move(file_id, new_parent_id, new_name, base_version, new_namespace_id)` appends a `move` change (`new_namespace_id` picks the top of another namespace when `new_parent_id` is empty, ADR 0008). Moving into another namespace (such as a shared folder) copies chunk objects server-side with S3 `CopyObject` when the target lacks them, creates the file there, then deletes the source.
 
 ### Deletes, trash and versions
 

@@ -36,6 +36,8 @@ type FS interface {
 	MkdirAll(name string) error
 	ReadDir(name string) ([]fs.DirEntry, error)
 	Chtimes(name string, mtime time.Time) error
+	// Chmod sets permission bits; on Windows only the owner-write bit counts (the read-only attribute).
+	Chmod(name string, mode fs.FileMode) error
 }
 
 // OSFS is the real disk.
@@ -65,6 +67,9 @@ func (OSFS) ReadDir(n string) ([]fs.DirEntry, error) { return os.ReadDir(n) }
 // Chtimes implements FS.
 func (OSFS) Chtimes(n string, t time.Time) error { return os.Chtimes(n, t, t) }
 
+// Chmod implements FS.
+func (OSFS) Chmod(n string, mode fs.FileMode) error { return os.Chmod(n, mode) }
+
 // MemFS is an in-memory FS for tests and the simulator. Its clock sets modification times.
 type MemFS struct {
 	mu    sync.Mutex
@@ -76,6 +81,7 @@ type memNode struct {
 	dir   bool
 	data  []byte
 	mtime time.Time
+	perm  fs.FileMode // files only; 0 means 0o644
 }
 
 // NewMemFS returns an empty MemFS whose root "/" exists. now stamps modification times.
@@ -207,6 +213,18 @@ func (m *MemFS) ReadDir(n string) ([]fs.DirEntry, error) {
 	return out, nil
 }
 
+// Chmod implements FS.
+func (m *MemFS) Chmod(n string, mode fs.FileMode) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	nd, ok := m.nodes[clean(n)]
+	if !ok {
+		return &fs.PathError{Op: "chmod", Path: n, Err: fs.ErrNotExist}
+	}
+	nd.perm = mode.Perm()
+	return nil
+}
+
 // Chtimes implements FS.
 func (m *MemFS) Chtimes(n string, t time.Time) error {
 	m.mu.Lock()
@@ -233,6 +251,9 @@ func (i memInfo) Sys() any           { return nil }
 func (i memInfo) Mode() fs.FileMode {
 	if i.n.dir {
 		return fs.ModeDir | 0o755
+	}
+	if i.n.perm != 0 {
+		return i.n.perm
 	}
 	return 0o644
 }

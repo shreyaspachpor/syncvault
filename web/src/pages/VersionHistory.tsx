@@ -16,9 +16,11 @@ const originLabel: Record<string, string> = {
 /** Side panel listing a file's versions (desktop: right drawer, phone: full screen). */
 export default function VersionHistory({
   file,
+  readOnly = false,
   onClose,
 }: {
   file: FileInfo
+  readOnly?: boolean
   onClose: () => void
 }) {
   const q = useQuery({
@@ -103,6 +105,7 @@ export default function VersionHistory({
                   Download
                 </button>
                 {i > 0 &&
+                  !readOnly &&
                   (confirming === v.versionNo ? (
                     <>
                       <button

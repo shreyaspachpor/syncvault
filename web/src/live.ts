@@ -34,7 +34,14 @@ const HIDDEN_PAUSE_MS = 5 * 60_000
 const cursors = new Map<string, bigint>()
 
 function invalidateAll() {
-  for (const key of ['folder', 'trash', 'versions'])
+  for (const key of [
+    'folder',
+    'trash',
+    'versions',
+    'shared',
+    'members',
+    'usage',
+  ])
     queryClient.invalidateQueries({ queryKey: [key] })
 }
 

@@ -61,3 +61,39 @@ func TestEntriesTreesCursorsAndUploads(t *testing.T) {
 		t.Fatal("upload not deleted")
 	}
 }
+
+func TestMountsFollowTheirEntry(t *testing.T) {
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, e := range []Entry{{Path: "Photos", FileID: "m", IsDir: true}, {Path: "Photos/x", FileID: "x"}, {Path: "Photosx", FileID: "y"}} {
+		if err := db.Put(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.PutMount("m", "ns1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteBelow("Photos"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MoveTree("Photos", "Shared/Photos"); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := db.Mounts()
+	if err != nil || len(ms) != 1 || ms[0] != (Mount{Path: "Shared/Photos", FileID: "m", Namespace: "ns1"}) {
+		t.Fatalf("Mounts = %+v, %v", ms, err)
+	}
+	all, _ := db.All()
+	if len(all) != 2 { // Photos/x went with DeleteBelow; Photosx is not below Photos
+		t.Fatalf("entries = %+v", all)
+	}
+	if err := db.DeleteTree("Shared/Photos"); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := db.Mounts(); len(ms) != 0 {
+		t.Fatalf("a mount without its entry is listed: %+v", ms)
+	}
+}

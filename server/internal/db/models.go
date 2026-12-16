@@ -55,29 +55,31 @@ type DeviceCursor struct {
 }
 
 type File struct {
-	ID             pgtype.UUID
-	NamespaceID    pgtype.UUID
-	ParentID       pgtype.UUID
-	Name           string
-	IsDir          bool
-	CurrentVersion int64
-	Size           int64
-	DeletedAt      pgtype.Timestamptz
-	CreatedAt      pgtype.Timestamptz
+	ID               pgtype.UUID
+	NamespaceID      pgtype.UUID
+	ParentID         pgtype.UUID
+	Name             string
+	IsDir            bool
+	CurrentVersion   int64
+	Size             int64
+	DeletedAt        pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	MountNamespaceID pgtype.UUID
 }
 
 type FileInfo struct {
-	ID             pgtype.UUID
-	NamespaceID    pgtype.UUID
-	ParentID       pgtype.UUID
-	Name           string
-	IsDir          bool
-	Size           int64
-	CurrentVersion int64
-	DeletedAt      pgtype.Timestamptz
-	CreatedAt      pgtype.Timestamptz
-	ContentHash    string
-	ModifiedAt     pgtype.Timestamptz
+	ID               pgtype.UUID
+	NamespaceID      pgtype.UUID
+	ParentID         pgtype.UUID
+	Name             string
+	IsDir            bool
+	Size             int64
+	CurrentVersion   int64
+	DeletedAt        pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	ContentHash      string
+	ModifiedAt       pgtype.Timestamptz
+	MountNamespaceID pgtype.UUID
 }
 
 type FileVersion struct {
@@ -131,6 +133,19 @@ type Passkey struct {
 	Name            string
 	LastUsedAt      pgtype.Timestamptz
 	CreatedAt       pgtype.Timestamptz
+}
+
+type PublicLink struct {
+	ID            pgtype.UUID
+	TokenHash     []byte
+	FileID        pgtype.UUID
+	CreatedBy     pgtype.UUID
+	PasswordHash  *string
+	ExpiresAt     pgtype.Timestamptz
+	MaxDownloads  int64
+	DownloadCount int64
+	RevokedAt     pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
 }
 
 type RefreshToken struct {

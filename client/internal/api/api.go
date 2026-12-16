@@ -22,14 +22,24 @@ type TokenSource interface {
 	Token(ctx context.Context) (string, error)
 }
 
-// Client implements the sync engine's API against a server. Namespace "" is the user's own root namespace
-// (shared namespaces arrive in CP8).
+// Client implements the sync engine's API against a server, for the user's root namespace or, after
+// Namespace, for one shared namespace.
 type Client struct {
 	http   *http.Client
 	tokens TokenSource
+	ns     string // "" is the user's root namespace
 	files  syncvaultv1connect.FileServiceClient
 	upload syncvaultv1connect.UploadServiceClient
 	sync   syncvaultv1connect.SyncServiceClient
+	share  syncvaultv1connect.ShareServiceClient
+}
+
+// Namespace returns a client whose namespace-level calls (the top folder, uploads, the change log and its
+// stream) address the shared namespace ns.
+func (c *Client) Namespace(ns string) *Client {
+	out := *c
+	out.ns = ns
+	return &out
 }
 
 // New returns a Client for the server at baseURL.
@@ -43,6 +53,7 @@ func New(baseURL string, tokens TokenSource) *Client {
 		files:  syncvaultv1connect.NewFileServiceClient(hc, baseURL, opts...),
 		upload: syncvaultv1connect.NewUploadServiceClient(hc, baseURL, opts...),
 		sync:   syncvaultv1connect.NewSyncServiceClient(hc, baseURL, opts...),
+		share:  syncvaultv1connect.NewShareServiceClient(hc, baseURL, opts...),
 	}
 }
 
@@ -104,7 +115,7 @@ func call[Req, Res any](ctx context.Context, f func(context.Context, *connect.Re
 
 // ListFolder lists a folder ("" is the root).
 func (c *Client) ListFolder(ctx context.Context, folderID string) ([]*v1.FileInfo, error) {
-	res, err := call(ctx, c.files.ListFolder, &v1.ListFolderRequest{FolderId: folderID})
+	res, err := call(ctx, c.files.ListFolder, &v1.ListFolderRequest{NamespaceId: c.ns, FolderId: folderID})
 	return res.GetEntries(), err
 }
 
@@ -116,7 +127,7 @@ func (c *Client) Stat(ctx context.Context, fileID string) (*v1.FileInfo, error) 
 
 // CreateFolder creates a folder.
 func (c *Client) CreateFolder(ctx context.Context, parentID, name string) (*v1.FileInfo, error) {
-	res, err := call(ctx, c.files.CreateFolder, &v1.CreateFolderRequest{ParentId: parentID, Name: name})
+	res, err := call(ctx, c.files.CreateFolder, &v1.CreateFolderRequest{NamespaceId: c.ns, ParentId: parentID, Name: name})
 	return res.GetFolder(), err
 }
 
@@ -126,9 +137,13 @@ func (c *Client) Delete(ctx context.Context, fileID string) error {
 	return err
 }
 
-// Move renames or moves a file or folder within its namespace.
+// Move renames or moves a file or folder within its namespace ("" as the parent is this client's top folder).
 func (c *Client) Move(ctx context.Context, fileID, newParentID, newName string) (*v1.FileInfo, error) {
-	res, err := call(ctx, c.files.Move, &v1.MoveRequest{FileId: fileID, NewParentId: newParentID, NewName: newName})
+	m := &v1.MoveRequest{FileId: fileID, NewParentId: newParentID, NewName: newName}
+	if newParentID == "" {
+		m.NewNamespaceId = c.ns
+	}
+	res, err := call(ctx, c.files.Move, m)
 	return res.GetFile(), err
 }
 
@@ -139,6 +154,9 @@ func (c *Client) GetDownloadPlan(ctx context.Context, fileID string) (*v1.GetDow
 
 // StartUpload opens an upload session.
 func (c *Client) StartUpload(ctx context.Context, m *v1.StartUploadRequest) (*v1.StartUploadResponse, error) {
+	if m.GetNamespaceId() == "" && m.GetFileId() == "" {
+		m.NamespaceId = c.ns
+	}
 	return call(ctx, c.upload.StartUpload, m)
 }
 
@@ -154,17 +172,32 @@ func (c *Client) CommitUpload(ctx context.Context, id string) (*v1.CommitUploadR
 
 // ListChanges returns the change log after since.
 func (c *Client) ListChanges(ctx context.Context, since int64) (*v1.ListChangesResponse, error) {
-	return call(ctx, c.sync.ListChanges, &v1.ListChangesRequest{SinceSeq: since})
+	return call(ctx, c.sync.ListChanges, &v1.ListChangesRequest{NamespaceId: c.ns, SinceSeq: since})
 }
 
 // GetTreeHash returns a folder's Merkle hash and its children's.
 func (c *Client) GetTreeHash(ctx context.Context, folderID string) (*v1.GetTreeHashResponse, error) {
-	return call(ctx, c.sync.GetTreeHash, &v1.GetTreeHashRequest{FolderId: folderID})
+	return call(ctx, c.sync.GetTreeHash, &v1.GetTreeHashRequest{NamespaceId: c.ns, FolderId: folderID})
+}
+
+// watchRequest watches the shared namespace, or every namespace for the root client (the server has no
+// "root only"; the root engine just pulls its own log a little more often).
+func (c *Client) watchRequest() *v1.WatchChangesRequest {
+	if c.ns == "" {
+		return &v1.WatchChangesRequest{}
+	}
+	return &v1.WatchChangesRequest{NamespaceIds: []string{c.ns}}
+}
+
+// ListSharedWithMe returns the caller's mounts with their roles.
+func (c *Client) ListSharedWithMe(ctx context.Context) ([]*v1.SharedFolder, error) {
+	res, err := call(ctx, c.share.ListSharedWithMe, &v1.ListSharedWithMeRequest{})
+	return res.GetFolders(), err
 }
 
 // WatchChanges streams change notifications to fn until the stream ends or ctx is cancelled.
 func (c *Client) WatchChanges(ctx context.Context, fn func(*v1.WatchChangesResponse)) error {
-	stream, err := c.sync.WatchChanges(ctx, connect.NewRequest(&v1.WatchChangesRequest{}))
+	stream, err := c.sync.WatchChanges(ctx, connect.NewRequest(c.watchRequest()))
 	if err != nil {
 		return err
 	}

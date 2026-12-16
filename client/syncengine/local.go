@@ -9,6 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,7 +32,14 @@ var errChangedWhileReading = errors.New("the file changed while it was being upl
 // plus synced paths that are gone (local deletes).
 func (e *Engine) scan() error {
 	var firstErr error
-	found := scanner.Walk(e.fs, e.cfg.Root, e.ign.Match, func(rel string, err error) {
+	ms, err := e.db.Mounts()
+	if err != nil {
+		return err
+	}
+	skip := func(rel string, dir bool) bool {
+		return e.ign.Match(rel, dir) || slices.ContainsFunc(ms, func(m localdb.Mount) bool { return strings.HasPrefix(rel, m.Path+"/") })
+	}
+	found := scanner.Walk(e.fs, e.cfg.Root, skip, func(rel string, err error) {
 		if firstErr == nil {
 			firstErr = fmt.Errorf("scan %s: %w", rel, err)
 		}
@@ -69,7 +78,7 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	}
 	exists := err == nil
 	isDir := exists && st.IsDir()
-	if e.ign.Match(p, isDir) {
+	if e.ign.Match(p, isDir) || e.mountUnder(p) { // a mount's contents are its own engine's
 		return nil
 	}
 	if p == ".syncvaultignore" {
@@ -87,6 +96,15 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	if err != nil {
 		return err
 	}
+	if e.cfg.ReadOnly {
+		return e.restore(ctx, p, st, ent, known, exists)
+	}
+	if known && e.isMount(ent.FileID) {
+		if !exists || !isDir { // never deleted from here: the Syncer fetches the shared folder again
+			e.emit(Event{Kind: MountsChanged})
+		}
+		return nil
+	}
 	if !known || exists { // not (or no longer) a delete to hold
 		e.mu.Lock()
 		delete(e.pendingDel, p)
@@ -96,6 +114,9 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 		return nil // maybe the first half of a move; decided when the create shows up or the window ends
 	}
 	if known && (!exists || ent.IsDir != isDir) { // deleted, or replaced by the other type
+		if _, err := e.fs.Stat(e.cfg.Root); err != nil { // an unplugged drive is not a delete of everything
+			return errRootGone
+		}
 		if err := e.api.Delete(ctx, ent.FileID); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 			return err
 		}
@@ -112,6 +133,9 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	case isDir:
 		if known {
 			return nil
+		}
+		if moved, err := e.moveMount(ctx, p); moved || err != nil {
+			return err
 		}
 		if moved, err := e.moveFolder(ctx, p); moved || err != nil {
 			return err

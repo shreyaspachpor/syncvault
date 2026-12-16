@@ -21,6 +21,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
+	"github.com/shreyaspachpor/syncvault/server/internal/quota"
 )
 
 // maxConflictTries bounds the counter added to a conflicted copy's name when that name is taken too.
@@ -169,6 +170,9 @@ func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSessi
 		if err != nil {
 			return none, 0, "", nil, gone(err, "the file")
 		}
+		if f.NamespaceID != sess.NamespaceID {
+			return none, 0, "", nil, precondition("the file moved into a shared folder; start the upload again")
+		}
 		var revived []pgtype.UUID
 		if f.DeletedAt.Valid {
 			if revived, err = files.Revive(ctx, q, sess.NamespaceID, f.ID); err != nil {
@@ -183,6 +187,15 @@ func (s *Service) target(ctx context.Context, q *db.Queries, sess db.UploadSessi
 		}
 		id, err := s.conflictedCopy(ctx, q, sess.NamespaceID, f.ParentID, f.Name, device)
 		return id, 1, "conflict", revived, err
+	}
+	if sess.ParentID.Valid {
+		p, err := q.LockFile(ctx, sess.ParentID) // a trashed parent is revived below
+		if err != nil {
+			return none, 0, "", nil, gone(err, "the destination folder")
+		}
+		if p.NamespaceID != sess.NamespaceID {
+			return none, 0, "", nil, precondition("the destination folder moved into a shared folder; start the upload again")
+		}
 	}
 	revived, err := files.Revive(ctx, q, sess.NamespaceID, sess.ParentID)
 	if err != nil {
@@ -255,11 +268,9 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 	if err != nil {
 		return err
 	}
-	// Quota enforcement (QUOTA_EXCEEDED before any version is written) arrives in CP8; used_bytes is kept now.
-	if newBytes > 0 {
-		if err := q.AddUsedBytes(ctx, db.AddUsedBytesParams{NamespaceID: sess.NamespaceID, Bytes: newBytes}); err != nil {
-			return err
-		}
+	// Over quota rolls back the whole transaction, so no version is written.
+	if err := quota.Charge(ctx, q, sess.NamespaceID, newBytes); err != nil {
+		return err
 	}
 	return q.SetCurrentVersion(ctx, db.SetCurrentVersionParams{ID: fileID, VersionNo: version, Size: sess.Size})
 }

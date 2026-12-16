@@ -349,7 +349,7 @@ func (a *API) ListChanges(_ context.Context, since int64) (*v1.ListChangesRespon
 	out := &v1.ListChangesResponse{LastSeq: since}
 	for _, c := range a.s.log[min(since, int64(len(a.s.log))):] {
 		f := a.s.files[c.GetFileId()]
-		out.Changes = append(out.Changes, &v1.Change{Seq: c.GetSeq(), FileId: c.GetFileId(), Action: c.GetAction(),
+		out.Changes = append(out.Changes, &v1.Change{Seq: c.GetSeq(), NamespaceId: Namespace, FileId: c.GetFileId(), Action: c.GetAction(),
 			VersionNo: c.GetVersionNo(), File: f.info, Deleted: f.deleted})
 		out.LastSeq = c.GetSeq()
 	}

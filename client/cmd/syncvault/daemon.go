@@ -65,7 +65,7 @@ func start(c command, dir string, out io.Writer) error {
 	defer func() { _ = rot.Close() }()
 
 	host, _ := os.Hostname()
-	d, err := syncengine.New(
+	d, err := syncengine.NewSyncer(
 		syncengine.Config{Root: cfg.Root, StateDir: dir, DeviceID: ts.DeviceID(), ServerURL: cfg.Server, DeviceName: host},
 		syncengine.Deps{TokenSource: ts, Logger: log},
 	)

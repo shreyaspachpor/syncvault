@@ -44,8 +44,8 @@ func (q *Queries) CreateNamespace(ctx context.Context, arg CreateNamespaceParams
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, email, password_hash, display_name)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (id, email, password_hash, display_name, quota_bytes)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id
 `
 
@@ -54,6 +54,7 @@ type CreateUserParams struct {
 	Email        string
 	PasswordHash *string
 	DisplayName  string
+	QuotaBytes   int64
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.UUID, error) {
@@ -62,6 +63,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (pgtype.
 		arg.Email,
 		arg.PasswordHash,
 		arg.DisplayName,
+		arg.QuotaBytes,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)

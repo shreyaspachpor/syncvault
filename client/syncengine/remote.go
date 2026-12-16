@@ -68,12 +68,23 @@ func (e *Engine) pullChanges(ctx context.Context) error {
 			return err
 		}
 		changes := res.GetChanges()
+		if len(changes) > 0 {
+			e.mu.Lock()
+			e.ownNS = changes[0].GetNamespaceId()
+			e.mu.Unlock()
+		}
 		last := make(map[string]int, len(changes))
 		for i, c := range changes {
 			last[c.GetFileId()] = i
 		}
 		for i, c := range changes {
 			if last[c.GetFileId()] != i {
+				continue
+			}
+			if f := c.GetFile(); f != nil && !c.GetDeleted() && f.GetNamespaceId() != c.GetNamespaceId() {
+				if err := e.forget(c.GetFileId()); err != nil { // moved into another namespace
+					return err
+				}
 				continue
 			}
 			if err := e.applyOne(ctx, c.GetFileId(), c.GetFile(), c.GetDeleted() || c.GetFile() == nil); err != nil {
@@ -95,6 +106,17 @@ func (e *Engine) pullChanges(ctx context.Context) error {
 	}
 	e.mu.Unlock()
 	return nil
+}
+
+// forget drops an item that moved, with its id, into another namespace (its folder was just shared): the
+// files stay on disk for that namespace's engine to adopt.
+func (e *Engine) forget(id string) error {
+	ent, ok, err := e.db.ByFileID(id)
+	if err != nil || !ok {
+		return err
+	}
+	e.log.Debug("moved to another namespace", "path", ent.Path)
+	return e.db.DeleteTree(ent.Path)
 }
 
 // applyOne applies a remote state; a failure that retrying the batch would not fix (a bad chunk, a disk
@@ -172,7 +194,12 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 		}
 		if !known {
 			e.noteRecent(p, "folder")
-			return e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: f.GetId(), IsDir: true})
+			if err := e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: f.GetId(), IsDir: true}); err != nil {
+				return err
+			}
+		}
+		if ns := f.GetMountNamespaceId(); ns != "" && e.cfg.Namespace == "" {
+			return e.markMount(p, f.GetId(), ns)
 		}
 		return nil
 	}
@@ -299,6 +326,7 @@ func (e *Engine) unmodified(ent localdb.Entry) bool {
 }
 
 // removeLocal applies a remote delete. Files edited locally since the last sync are kept and uploaded as new.
+// A mount's folder is left to the Syncer, which stops its engine before cleaning up.
 func (e *Engine) removeLocal(ent localdb.Entry) error {
 	if !ent.IsDir {
 		if e.unmodified(ent) {
@@ -324,6 +352,11 @@ func (e *Engine) removeLocal(ent localdb.Entry) error {
 	slices.Reverse(under) // children before their folders
 	for _, x := range append(under, ent) {
 		switch {
+		case e.isMount(x.FileID):
+			if err := e.db.DeleteMount(x.FileID); err != nil {
+				return err
+			}
+			e.emit(Event{Kind: MountsChanged})
 		case x.IsDir:
 			if err := e.fs.Remove(e.abs(x.Path)); err != nil && !isNotExist(err) {
 				e.NotifyLocal(x.Path) // edited files remain inside: the folder is recreated around them
@@ -371,6 +404,9 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 			return err
 		}
 		if h.String() == f.GetContentHash() { // same bytes already here
+			if err := e.lockFile(p); err != nil {
+				return err
+			}
 			return e.db.Put(localdb.Entry{Path: p, Namespace: f.GetNamespaceId(), FileID: id, Version: plan.GetVersionNo(),
 				Size: st.Size(), MtimeNs: st.ModTime().UnixNano(), Hash: h.String(), Chunks: planChunks(plan)})
 		}
@@ -401,6 +437,9 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 	// retry, and if it is still held, fail the batch so it is retried rather than skipped.
 	if err := e.retry(ctx, func() error { return e.fs.Rename(tmp, dst) }); err != nil {
 		return retryable{err}
+	}
+	if err := e.lockFile(p); err != nil {
+		return err
 	}
 	st, err = e.fs.Stat(dst)
 	if err != nil {
