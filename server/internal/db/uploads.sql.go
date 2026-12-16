@@ -113,7 +113,12 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 }
 
 const existingChunks = `-- name: ExistingChunks :many
-SELECT hash FROM chunks WHERE namespace_id = $1 AND hash = ANY ($2::text[])
+WITH touched AS (
+    UPDATE chunks u SET last_referenced_at = now()
+    WHERE u.namespace_id = $1 AND u.hash = ANY ($2::text[]) AND u.ref_count = 0
+    RETURNING 1
+)
+SELECT c.hash FROM chunks c WHERE c.namespace_id = $1 AND c.hash = ANY ($2::text[])
 `
 
 type ExistingChunksParams struct {
@@ -121,6 +126,8 @@ type ExistingChunksParams struct {
 	Hashes      []string
 }
 
+// Also restarts the GC grace period of unreferenced chunks it reports as present, so one that is about to be
+// reused is not swept before the upload that relies on it commits.
 func (q *Queries) ExistingChunks(ctx context.Context, arg ExistingChunksParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, existingChunks, arg.NamespaceID, arg.Hashes)
 	if err != nil {
@@ -253,6 +260,29 @@ func (q *Queries) InsertVersionChunks(ctx context.Context, arg InsertVersionChun
 		arg.Lengths,
 	)
 	return err
+}
+
+const lockRecordedChunks = `-- name: LockRecordedChunks :one
+SELECT count(*)::bigint FROM (
+    SELECT 1 FROM chunks
+    WHERE namespace_id = $1 AND hash = ANY ($2::text[])
+    ORDER BY hash
+    FOR UPDATE
+) l
+`
+
+type LockRecordedChunksParams struct {
+	NamespaceID pgtype.UUID
+	Hashes      []string
+}
+
+// Row-locks the namespace's chunks for these hashes until the commit ends, so the GC sweep (SKIP LOCKED) cannot
+// delete one between the commit's check and its new reference; returns how many still exist.
+func (q *Queries) LockRecordedChunks(ctx context.Context, arg LockRecordedChunksParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockRecordedChunks, arg.NamespaceID, arg.Hashes)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const lockUploadSession = `-- name: LockUploadSession :one
