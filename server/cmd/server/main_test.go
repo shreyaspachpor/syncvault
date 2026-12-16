@@ -34,14 +34,17 @@ import (
 
 // Integration tests: real Postgres 18 and Valkey in containers, the real handler wiring, generated Connect clients.
 var (
-	pool  *pgxpool.Pool
-	vk    *realtime.Valkey
-	srv   *httptest.Server
-	authc syncvaultv1connect.AuthServiceClient
-	devc  syncvaultv1connect.DeviceServiceClient
-	filec syncvaultv1connect.FileServiceClient
-	upc   syncvaultv1connect.UploadServiceClient
-	syncc syncvaultv1connect.SyncServiceClient
+	pool   *pgxpool.Pool
+	vk     *realtime.Valkey
+	srv    *httptest.Server
+	authc  syncvaultv1connect.AuthServiceClient
+	devc   syncvaultv1connect.DeviceServiceClient
+	filec  syncvaultv1connect.FileServiceClient
+	upc    syncvaultv1connect.UploadServiceClient
+	syncc  syncvaultv1connect.SyncServiceClient
+	sharec syncvaultv1connect.ShareServiceClient
+	linkc  syncvaultv1connect.LinkServiceClient
+	acctc  syncvaultv1connect.AccountServiceClient
 	// A second server instance sharing Postgres and Valkey, for cross-instance fan-out. Its heartbeat is long, so
 	// a stream closing there on revocation proves the Valkey event, not the heartbeat's device check.
 	syncB syncvaultv1connect.SyncServiceClient
@@ -132,6 +135,9 @@ func testMain(m *testing.M) int {
 	devc = syncvaultv1connect.NewDeviceServiceClient(srv.Client(), srv.URL)
 	filec = syncvaultv1connect.NewFileServiceClient(srv.Client(), srv.URL)
 	upc = syncvaultv1connect.NewUploadServiceClient(srv.Client(), srv.URL)
+	sharec = syncvaultv1connect.NewShareServiceClient(srv.Client(), srv.URL)
+	linkc = syncvaultv1connect.NewLinkServiceClient(srv.Client(), srv.URL)
+	acctc = syncvaultv1connect.NewAccountServiceClient(srv.Client(), srv.URL)
 	return m.Run()
 }
 

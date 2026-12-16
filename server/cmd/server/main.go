@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
+	"github.com/shreyaspachpor/syncvault/server/internal/account"
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/changes"
 	"github.com/shreyaspachpor/syncvault/server/internal/config"
@@ -23,8 +25,10 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/devices"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/httpapi"
+	"github.com/shreyaspachpor/syncvault/server/internal/links"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/retention"
+	"github.com/shreyaspachpor/syncvault/server/internal/sharing"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 	"github.com/shreyaspachpor/syncvault/server/internal/uploads"
 	"github.com/shreyaspachpor/syncvault/server/migrations"
@@ -113,7 +117,11 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 	opts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(1<<20))
 	// A 50 GiB file is up to ~205k chunk refs (all but the last chunk are at least 256 KiB).
 	uploadOpts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(48<<20))
-	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(auth.NewService(pool, tokens, wa, vk, log, cfg.LoginRateLimit), opts)
+	authSvc := auth.NewService(pool, tokens, wa, vk, log, cfg.LoginRateLimit)
+	if cfg.QuotaBytesDefault > 0 {
+		authSvc.Quota = cfg.QuotaBytesDefault
+	}
+	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(authSvc, opts)
 	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, vk, log), opts)
 	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, vk, log), opts)
 	upPath, upH := syncvaultv1connect.NewUploadServiceHandler(uploads.NewService(pool, blob, vk, log), uploadOpts)
@@ -122,7 +130,13 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 		syncSvc.Heartbeat = cfg.WatchHeartbeat
 	}
 	syncPath, syncH := syncvaultv1connect.NewSyncServiceHandler(syncSvc, opts)
+	sharePath, shareH := syncvaultv1connect.NewShareServiceHandler(sharing.NewService(pool, blob, vk, log), opts)
+	linkPath, linkH := syncvaultv1connect.NewLinkServiceHandler(links.NewService(pool, log), opts)
+	acctPath, acctH := syncvaultv1connect.NewAccountServiceHandler(account.NewService(pool, authSvc, vk, log), opts)
+	public := links.NewPublic(pool, blob, vk, log, cfg.JWTSecret, strings.HasPrefix(cfg.WebOrigin, "https://"))
 	return httpapi.NewRouter(log, checks, map[string]http.Handler{
 		authPath: authH, devPath: devH, filePath: fileH, upPath: upH, syncPath: syncH,
+		sharePath: shareH, linkPath: linkH, acctPath: acctH,
+		"/s/": public, // public link pages (plain HTTP, no auth)
 	}), nil
 }

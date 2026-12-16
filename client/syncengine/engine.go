@@ -47,6 +47,11 @@ type Config struct {
 	ServerURL string
 	// DeviceName goes into conflicted-copy names; DeviceID when empty.
 	DeviceName string
+	// Namespace is set for a shared folder's engine (see Syncer); "" is the user's root namespace.
+	Namespace string
+	// ReadOnly is for a shared folder the user may only view: files are kept read-only on disk, local
+	// changes are never sent, and the server's state is put back (local edits survive as conflicted copies).
+	ReadOnly bool
 }
 
 // API is the server as the engine uses it; *api.Client implements it, and tests and the simulator fake it.
@@ -102,6 +107,8 @@ type EventKind int
 const (
 	StateChanged EventKind = iota + 1
 	ConflictCreated
+	// MountsChanged: a shared-folder mount appeared, moved, went missing on disk or went away (root engine).
+	MountsChanged
 )
 
 // Event is sent on Events(); Path is set for ConflictCreated.
@@ -110,7 +117,7 @@ type Event struct {
 	Path string
 }
 
-// Engine syncs one folder with the user's root namespace.
+// Engine syncs one folder with one namespace: the user's root, or (under a Syncer) a shared folder.
 type Engine struct {
 	cfg     Config
 	fs      FS
@@ -132,8 +139,10 @@ type Engine struct {
 	queued       map[string]bool
 	paused       bool
 	streamUp     bool
-	remoteSeq    int64 // newest seq the stream announced
-	pulledSeq    int64 // newest seq applied
+	remoteSeq    int64            // newest seq the stream announced for this engine's namespace
+	announced    map[string]int64 // newest seq the stream announced, per namespace
+	ownNS        string           // this engine's namespace id, once a pulled change has shown it
+	pulledSeq    int64            // newest seq applied
 	remoteDirty  bool
 	needScan     bool
 	needResync   bool
@@ -172,11 +181,14 @@ func New(cfg Config, deps Deps) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, fs: deps.FS, clock: deps.Clock, api: deps.API, db: deps.Store, log: deps.Logger,
 		signal: make(chan struct{}, 1), events: make(chan Event, 64),
-		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, placing: map[string]bool{}, queued: map[string]bool{},
+		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, announced: map[string]int64{}, placing: map[string]bool{}, queued: map[string]bool{},
 		needScan: true, needResync: true, remoteDirty: true,
 	}
 	if e.fs == nil {
 		e.fs = OSFS{}
+	}
+	if cfg.ReadOnly {
+		e.fs = readOnlyFS{e.fs}
 	}
 	if e.clock == nil {
 		e.clock = RealClock{}
@@ -229,7 +241,7 @@ func (e *Engine) Run(ctx context.Context) error {
 		wg.Wait()
 		e.Close()
 	}()
-	if _, ok := e.fs.(OSFS); ok {
+	if osDisk(e.fs) {
 		wg.Go(func() {
 			if err := watcher.Run(ctx, e.cfg.Root, e.clock, e.watchStat, e.NotifyLocal); err != nil {
 				e.addError(fmt.Errorf("file watcher: %w", err))
@@ -264,7 +276,7 @@ func (e *Engine) stream(ctx context.Context) {
 			e.setStream(true)
 			backoff = time.Second
 			if !m.GetHeartbeat() {
-				e.NotifyRemote(m.GetSeq())
+				e.notifyStream(m.GetNamespaceId(), m.GetSeq())
 			}
 		})
 		e.setStream(false)
@@ -326,6 +338,27 @@ func (e *Engine) enqueueLocked(rel string) {
 }
 
 // NotifyRemote records that the server's change log reached seq. Safe from any goroutine.
+// notifyStream handles a stream event. The root engine's stream also carries the user's shared namespaces,
+// whose seqs are not comparable with its own: a newer seq there only means "pull once".
+func (e *Engine) notifyStream(ns string, seq int64) {
+	e.mu.Lock()
+	fresh := seq > e.announced[ns]
+	if fresh {
+		e.announced[ns] = seq
+	}
+	own := e.cfg.Namespace != "" || (e.ownNS != "" && ns == e.ownNS)
+	if fresh && !own {
+		e.remoteDirty = true
+	}
+	e.mu.Unlock()
+	if own {
+		e.NotifyRemote(seq)
+	} else if fresh {
+		e.wake()
+	}
+}
+
+// NotifyRemote records that the server has reached seq, so the engine pulls if it is behind.
 func (e *Engine) NotifyRemote(seq int64) {
 	e.mu.Lock()
 	e.remoteSeq = max(e.remoteSeq, seq)

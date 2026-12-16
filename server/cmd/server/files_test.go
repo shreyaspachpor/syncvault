@@ -108,8 +108,8 @@ func put(t *testing.T, u *v1.ChunkUpload, body []byte) int {
 }
 
 type upload struct {
-	parent, name, fileID string
-	base                 int64
+	parent, name, fileID, ns string
+	base                     int64
 }
 
 // doUpload runs StartUpload, PUTs every missing chunk and commits; it returns the commit and the missing count.
@@ -117,7 +117,7 @@ func doUpload(t *testing.T, tok string, u upload, data []byte) (*v1.CommitUpload
 	t.Helper()
 	refs, stored := chunkRefs(data)
 	start, err := upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{
-		ParentId: u.parent, Name: u.name, FileId: u.fileID, BaseVersion: u.base, Size: int64(len(data)), Chunks: refs,
+		NamespaceId: u.ns, ParentId: u.parent, Name: u.name, FileId: u.fileID, BaseVersion: u.base, Size: int64(len(data)), Chunks: refs,
 	}, tok))
 	if err != nil {
 		t.Fatalf("start: %v", err)

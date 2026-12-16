@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package syncvault.v1;
+
+// AccountService covers the signed-in user's own account.
+service AccountService {
+  rpc GetUsage(GetUsageRequest) returns (GetUsageResponse);
+  rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse);
+  // Deletes the account, its namespaces (shared ones it owns included), devices and links.
+  // Requires the current password, or a fresh passkey assertion for passkey-only accounts.
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
+}
+
+message GetUsageRequest {}
+
+message GetUsageResponse {
+  int64 used_bytes = 1;
+  int64 quota_bytes = 2;
+  // Logical bytes of all current file versions in namespaces the user owns (before dedup and compression).
+  int64 logical_bytes = 3;
+  // Plaintext bytes of unique chunks (after dedup, before compression).
+  int64 unique_bytes = 4;
+}
+
+message UpdateProfileRequest {
+  string display_name = 1;
+}
+
+message UpdateProfileResponse {
+  string display_name = 1;
+}
+
+message DeleteAccountRequest {
+  string password = 1;
+  // For passkey-only accounts: challenge id + assertion from BeginPasskeyLogin/navigator.credentials.get.
+  string passkey_challenge_id = 2;
+  string passkey_credential_json = 3;
+}
+
+message DeleteAccountResponse {}

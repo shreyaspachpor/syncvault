@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS entries (
 CREATE INDEX IF NOT EXISTS entries_file_id ON entries(file_id);
 CREATE TABLE IF NOT EXISTS cursors (namespace TEXT PRIMARY KEY, last_seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS uploads (
-  path TEXT PRIMARY KEY, session_id TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL);`
+  path TEXT PRIMARY KEY, session_id TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mounts (file_id TEXT PRIMARY KEY, namespace TEXT NOT NULL);`
 
 // Open opens (creating if needed) the database at path; ":memory:" works for tests.
 func Open(path string) (*DB, error) {
@@ -194,5 +195,48 @@ func (d *DB) PutUpload(u Upload) error {
 // DeleteUpload forgets path's session.
 func (d *DB) DeleteUpload(path string) error {
 	_, err := d.db.Exec(`DELETE FROM uploads WHERE path = ?`, path)
+	return err
+}
+
+// Mount is a folder entry that stands for a shared namespace, synced by that namespace's own engine.
+type Mount struct {
+	Path      string
+	FileID    string
+	Namespace string
+}
+
+// PutMount marks the folder entry fileID as a mount of namespace ns.
+func (d *DB) PutMount(fileID, ns string) error {
+	_, err := d.db.Exec(`INSERT OR REPLACE INTO mounts (file_id, namespace) VALUES (?, ?)`, fileID, ns)
+	return err
+}
+
+// DeleteMount drops the mark (the entry itself is deleted separately).
+func (d *DB) DeleteMount(fileID string) error {
+	_, err := d.db.Exec(`DELETE FROM mounts WHERE file_id = ?`, fileID)
+	return err
+}
+
+// Mounts returns every mount whose folder entry exists, by path.
+func (d *DB) Mounts() ([]Mount, error) {
+	rows, err := d.db.Query(`SELECT e.path, m.file_id, m.namespace FROM mounts m JOIN entries e ON e.file_id = m.file_id ORDER BY e.path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Mount
+	for rows.Next() {
+		var m Mount
+		if err := rows.Scan(&m.Path, &m.FileID, &m.Namespace); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// DeleteBelow deletes every entry under folder path, keeping path itself.
+func (d *DB) DeleteBelow(path string) error {
+	_, err := d.db.Exec(`DELETE FROM entries WHERE substr(path, 1, ?) = ?`, len(path)+1, path+"/")
 	return err
 }

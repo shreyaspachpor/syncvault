@@ -78,6 +78,9 @@ func ToProto(f db.FileInfo) *v1.FileInfo {
 	if f.ParentID.Valid {
 		out.ParentId = f.ParentID.String()
 	}
+	if f.MountNamespaceID.Valid {
+		out.MountNamespaceId = f.MountNamespaceID.String()
+	}
 	return out
 }
 
@@ -126,8 +129,11 @@ func folder(ctx context.Context, q *db.Queries, user pgtype.UUID, a namespaces.A
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
+	if f.MountNamespaceID.Valid {
+		return pgtype.UUID{}, invalid("that is a shared folder: open it and add items inside it instead")
+	}
 	if f.NamespaceID != a.NamespaceID {
-		return pgtype.UUID{}, invalid("the folder is in another namespace; moving between namespaces arrives in CP8")
+		return pgtype.UUID{}, invalid("the folder is in another namespace")
 	}
 	if !f.IsDir {
 		return pgtype.UUID{}, invalid("the parent is not a folder")
@@ -179,10 +185,16 @@ func (s *Service) listFolder(ctx context.Context, m *v1.ListFolderRequest) (*v1.
 		if !f.IsDir {
 			return nil, invalid("not a folder")
 		}
-		if m.GetNamespaceId() != "" && m.GetNamespaceId() != f.NamespaceID.String() {
+		switch {
+		case f.MountNamespaceID.Valid: // opening a mount lists the top of the shared namespace
+			if a, err = namespaces.Of(ctx, s.q, id.UserID, f.MountNamespaceID); err != nil {
+				return nil, err
+			}
+		case m.GetNamespaceId() != "" && m.GetNamespaceId() != f.NamespaceID.String():
 			return nil, namespaces.NotFound()
+		default:
+			a, parent = fa, f.ID
 		}
-		a, parent = fa, f.ID
 	}
 	rows, err := s.q.ListFolder(ctx, db.ListFolderParams{NamespaceID: a.NamespaceID, ParentID: parent})
 	if err != nil {
@@ -272,7 +284,7 @@ func (s *Service) CreateFolder(ctx context.Context, req *connect.Request[v1.Crea
 	return connect.NewResponse(res), nil
 }
 
-// Move implements FileService.Move: rename and/or move within one namespace.
+// Move implements FileService.Move: rename and/or move, within a namespace or into another one (moveAcross).
 func (s *Service) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]) (*connect.Response[v1.MoveResponse], error) {
 	id, err := auth.Caller(ctx)
 	if err != nil {
@@ -294,9 +306,16 @@ func (s *Service) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]
 					return nil, err
 				}
 			}
-			parent, err := Folder(ctx, s.q, id.UserID, a, m.GetNewParentId())
+			dst, parent, err := Destination(ctx, s.q, id.UserID, a, m.GetNewParentId(), m.GetNewNamespaceId())
 			if err != nil {
 				return nil, err
+			}
+			if dst.NamespaceID != a.NamespaceID {
+				out, err := s.moveAcross(ctx, id, f, a, dst, parent, name)
+				if err != nil {
+					return nil, err
+				}
+				return &v1.MoveResponse{File: ToProto(out)}, nil
 			}
 			var out db.FileInfo
 			var seq int64

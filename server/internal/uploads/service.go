@@ -27,6 +27,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
+	"github.com/shreyaspachpor/syncvault/server/internal/quota"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 )
@@ -246,6 +247,13 @@ func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUpload
 	}
 	missing, err := s.notStored(ctx, s.q, a.NamespaceID, distinct(refs))
 	if err != nil {
+		return nil, err
+	}
+	var need int64
+	for _, r := range missing {
+		need += r.StoredSize
+	}
+	if err := quota.Check(ctx, s.q, a.NamespaceID, need); err != nil {
 		return nil, err
 	}
 	urls, err := s.presign(ctx, a.NamespaceID.String(), missing)

@@ -17,7 +17,7 @@ WITH RECURSIVE up AS (
     UNION ALL
     SELECT f.id, f.parent_id, up.depth + 1 FROM files f JOIN up ON f.id = up.parent_id
 )
-SELECT fi.id, fi.namespace_id, fi.parent_id, fi.name, fi.is_dir, fi.size, fi.current_version, fi.deleted_at, fi.created_at, fi.content_hash, fi.modified_at FROM up JOIN file_info fi ON fi.id = up.id ORDER BY up.depth DESC
+SELECT fi.id, fi.namespace_id, fi.parent_id, fi.name, fi.is_dir, fi.size, fi.current_version, fi.deleted_at, fi.created_at, fi.content_hash, fi.modified_at, fi.mount_namespace_id FROM up JOIN file_info fi ON fi.id = up.id ORDER BY up.depth DESC
 `
 
 type BreadcrumbsRow struct {
@@ -46,6 +46,55 @@ func (q *Queries) Breadcrumbs(ctx context.Context, id pgtype.UUID) ([]Breadcrumb
 			&i.FileInfo.CreatedAt,
 			&i.FileInfo.ContentHash,
 			&i.FileInfo.ModifiedAt,
+			&i.FileInfo.MountNamespaceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const currentChunksOf = `-- name: CurrentChunksOf :many
+SELECT c.hash, c.size, c.stored_size, c.encoding, c.storage_key, count(*)::bigint AS n
+FROM files f
+JOIN file_versions fv ON fv.file_id = f.id AND fv.version_no = f.current_version
+JOIN version_chunks vc ON vc.version_id = fv.id
+JOIN chunks c ON c.namespace_id = f.namespace_id AND c.hash = vc.chunk_hash
+WHERE f.id = ANY($1::uuid[])
+GROUP BY c.hash, c.size, c.stored_size, c.encoding, c.storage_key
+ORDER BY c.hash
+`
+
+type CurrentChunksOfRow struct {
+	Hash       string
+	Size       int64
+	StoredSize int64
+	Encoding   string
+	StorageKey string
+	N          int64
+}
+
+// The chunks of the current versions of the given files, with how often each is referenced.
+func (q *Queries) CurrentChunksOf(ctx context.Context, ids []pgtype.UUID) ([]CurrentChunksOfRow, error) {
+	rows, err := q.db.Query(ctx, currentChunksOf, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CurrentChunksOfRow
+	for rows.Next() {
+		var i CurrentChunksOfRow
+		if err := rows.Scan(
+			&i.Hash,
+			&i.Size,
+			&i.StoredSize,
+			&i.Encoding,
+			&i.StorageKey,
+			&i.N,
 		); err != nil {
 			return nil, err
 		}
@@ -58,7 +107,7 @@ func (q *Queries) Breadcrumbs(ctx context.Context, id pgtype.UUID) ([]Breadcrumb
 }
 
 const getFileInfo = `-- name: GetFileInfo :one
-SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at FROM file_info WHERE id = $1 AND deleted_at IS NULL
+SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at, mount_namespace_id FROM file_info WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetFileInfo(ctx context.Context, id pgtype.UUID) (FileInfo, error) {
@@ -76,6 +125,7 @@ func (q *Queries) GetFileInfo(ctx context.Context, id pgtype.UUID) (FileInfo, er
 		&i.CreatedAt,
 		&i.ContentHash,
 		&i.ModifiedAt,
+		&i.MountNamespaceID,
 	)
 	return i, err
 }
@@ -236,7 +286,7 @@ func (q *Queries) IsInSubtree(ctx context.Context, arg IsInSubtreeParams) (bool,
 }
 
 const listFolder = `-- name: ListFolder :many
-SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at FROM file_info
+SELECT id, namespace_id, parent_id, name, is_dir, size, current_version, deleted_at, created_at, content_hash, modified_at, mount_namespace_id FROM file_info
 WHERE namespace_id = $1
   AND COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid) = COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
   AND deleted_at IS NULL
@@ -269,6 +319,58 @@ func (q *Queries) ListFolder(ctx context.Context, arg ListFolderParams) ([]FileI
 			&i.CreatedAt,
 			&i.ContentHash,
 			&i.ModifiedAt,
+			&i.MountNamespaceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const liveSubtree = `-- name: LiveSubtree :many
+WITH RECURSIVE sub AS (
+    SELECT f.id, f.parent_id, f.name, f.is_dir, f.current_version, f.size, f.mount_namespace_id, 0 AS depth
+    FROM files f WHERE f.id = $1 AND f.deleted_at IS NULL
+    UNION ALL
+    SELECT f.id, f.parent_id, f.name, f.is_dir, f.current_version, f.size, f.mount_namespace_id, sub.depth + 1
+    FROM files f JOIN sub ON f.parent_id = sub.id WHERE f.deleted_at IS NULL
+)
+SELECT id, parent_id, name, is_dir, current_version, size, (mount_namespace_id IS NOT NULL)::boolean AS is_mount
+FROM sub ORDER BY depth, id
+`
+
+type LiveSubtreeRow struct {
+	ID             pgtype.UUID
+	ParentID       pgtype.UUID
+	Name           string
+	IsDir          bool
+	CurrentVersion int64
+	Size           int64
+	IsMount        bool
+}
+
+// The item and its live descendants, parents before children (cross-namespace moves).
+func (q *Queries) LiveSubtree(ctx context.Context, id pgtype.UUID) ([]LiveSubtreeRow, error) {
+	rows, err := q.db.Query(ctx, liveSubtree, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LiveSubtreeRow
+	for rows.Next() {
+		var i LiveSubtreeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.IsDir,
+			&i.CurrentVersion,
+			&i.Size,
+			&i.IsMount,
 		); err != nil {
 			return nil, err
 		}

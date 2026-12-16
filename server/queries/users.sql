@@ -2,8 +2,8 @@
 SELECT uuidv7()::uuid;
 
 -- name: CreateUser :one
-INSERT INTO users (id, email, password_hash, display_name)
-VALUES (sqlc.arg(id), sqlc.arg(email), sqlc.narg(password_hash), sqlc.arg(display_name))
+INSERT INTO users (id, email, password_hash, display_name, quota_bytes)
+VALUES (sqlc.arg(id), sqlc.arg(email), sqlc.narg(password_hash), sqlc.arg(display_name), sqlc.arg(quota_bytes))
 RETURNING id;
 
 -- name: SetRootNamespace :exec

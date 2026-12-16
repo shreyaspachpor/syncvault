@@ -11,9 +11,7 @@ import {
   useParams,
 } from 'react-router'
 import {
-  auth,
-  createPasskey,
-  deviceInfo,
+  addPasskey,
   errorText,
   passkeysSupported,
   signOut,
@@ -24,6 +22,8 @@ import Devices from './pages/Devices'
 import Files from './pages/Files'
 import LinkDevice from './pages/LinkDevice'
 import Login from './pages/Login'
+import Settings from './pages/Settings'
+import Shared from './pages/Shared'
 import Signup from './pages/Signup'
 import Trash from './pages/Trash'
 import { btn, ErrorText, primary, secondary } from './ui'
@@ -65,15 +65,7 @@ function AddPasskeyPrompt() {
       !localStorage.getItem('sv.passkey_prompt_dismissed'),
   )
   const m = useMutation({
-    mutationFn: async () => {
-      const begin = await auth.beginPasskeyRegistration({})
-      const credentialJson = await createPasskey(begin.optionsJson)
-      await auth.finishPasskeyRegistration({
-        challengeId: begin.challengeId,
-        credentialJson,
-        passkeyName: deviceInfo().name,
-      })
-    },
+    mutationFn: addPasskey,
     onSuccess: () => {
       sessionStorage.removeItem('sv.offer_passkey')
       setShow(false)
@@ -167,11 +159,17 @@ function Shell() {
           >
             Files
           </NavLink>
+          <NavLink to="/shared" className={navLink}>
+            Shared
+          </NavLink>
           <NavLink to="/trash" className={navLink}>
             Trash
           </NavLink>
           <NavLink to="/devices" className={navLink}>
             Devices
+          </NavLink>
+          <NavLink to="/settings" className={navLink}>
+            Settings
           </NavLink>
         </nav>
         <button
@@ -214,6 +212,8 @@ export default function App() {
             <Route path="/f/:folderId" element={<FolderRoute />} />
             <Route path="/trash" element={<Trash />} />
             <Route path="/devices" element={<Devices />} />
+            <Route path="/shared" element={<Shared />} />
+            <Route path="/settings" element={<Settings />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

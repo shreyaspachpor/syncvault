@@ -27,11 +27,16 @@ type Service struct {
 	log    *slog.Logger
 	// loginLimit is password-login attempts per minute, per IP and per email.
 	loginLimit int
+	// Quota is the quota_bytes new accounts get (QUOTA_BYTES_DEFAULT).
+	Quota int64
 }
+
+// DefaultQuota is the spec's default quota: 5 GiB.
+const DefaultQuota = 5 << 30
 
 // NewService returns the AuthService handler.
 func NewService(pool *pgxpool.Pool, tokens *Tokens, wa *webauthn.WebAuthn, vk *realtime.Valkey, log *slog.Logger, loginLimit int) *Service {
-	return &Service{pool: pool, q: db.New(pool), tokens: tokens, wa: wa, vk: vk, log: log, loginLimit: loginLimit}
+	return &Service{pool: pool, q: db.New(pool), tokens: tokens, wa: wa, vk: vk, log: log, loginLimit: loginLimit, Quota: DefaultQuota}
 }
 
 func emailTaken() error {
@@ -74,7 +79,7 @@ func (s *Service) Register(ctx context.Context, req *connect.Request[v1.Register
 	var sess *v1.Session
 	var d db.Device
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
-		uid, err := users.Create(ctx, q, pgtype.UUID{}, email, &hash, name)
+		uid, err := users.Create(ctx, q, pgtype.UUID{}, email, &hash, name, s.Quota)
 		if err != nil {
 			return err
 		}
@@ -106,7 +111,7 @@ func (s *Service) Login(ctx context.Context, req *connect.Request[v1.LoginReques
 	if err != nil {
 		return nil, err
 	}
-	if err := s.allowLogin(ctx, peerIP(req.Peer().Addr), email); err != nil {
+	if err := s.allowLogin(ctx, PeerIP(req.Peer().Addr), email); err != nil {
 		return nil, err
 	}
 	u, err := s.q.GetUserByEmail(ctx, email)

@@ -14,6 +14,7 @@ export default defineConfig({
       '/syncvault.v1.': api,
       '/healthz': api,
       '/readyz': api,
+      '/s/': api, // public links are served by the API server
       // Chunk PUT/GET via presigned URLs, signed for Host localhost:5173. The string shorthand would
       // set changeOrigin and rewrite Host, breaking the signature (SignatureDoesNotMatch).
       '/syncvault-chunks': {

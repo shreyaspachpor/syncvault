@@ -16,15 +16,15 @@ var ErrEmailTaken = errors.New("email already registered")
 
 // Create inserts a user with their root namespace and owner membership; q must be inside a transaction.
 // An invalid id gets a fresh uuidv7; passkey sign-up passes the id it already used as the WebAuthn user handle.
-// passwordHash is nil for passkey-only accounts.
-func Create(ctx context.Context, q *db.Queries, id pgtype.UUID, email string, passwordHash *string, displayName string) (pgtype.UUID, error) {
+// passwordHash is nil for passkey-only accounts; quota is the new account's quota_bytes.
+func Create(ctx context.Context, q *db.Queries, id pgtype.UUID, email string, passwordHash *string, displayName string, quota int64) (pgtype.UUID, error) {
 	if !id.Valid {
 		var err error
 		if id, err = q.NewID(ctx); err != nil {
 			return id, err
 		}
 	}
-	_, err := q.CreateUser(ctx, db.CreateUserParams{ID: id, Email: email, PasswordHash: passwordHash, DisplayName: displayName})
+	_, err := q.CreateUser(ctx, db.CreateUserParams{ID: id, Email: email, PasswordHash: passwordHash, DisplayName: displayName, QuotaBytes: quota})
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return id, ErrEmailTaken
 	}
