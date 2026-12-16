@@ -320,6 +320,35 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Dedup ratio over four versions of the 500 MiB file: 3.93x. Compression: 4.30x on this repository's text sources, 1.00x on random data (stored raw).
 - k6, 200 req/s for 60 s (12,001 requests, mixed metadata RPCs, server logging to a file, Postgres and SeaweedFS in Docker): p95 12.76 ms, p99 19.1 ms, max 100 ms, 0 failures. Target p95 under 100 ms on a 2 vCPU VM; this is a laptop, so treat it as headroom, not proof.
 
+## CP10: Cloud deployment and live demo (2026-12-16)
+
+**Built**
+
+- `deploy/docker-compose.prod.yml` (project `syncvault-prod`): Caddy with automatic HTTPS, API server, Postgres 18, SeaweedFS, Valkey, Prometheus, Grafana and a backup sidecar. Pinned images, healthchecks, `restart: unless-stopped`, named volumes. Only Caddy is published (80/443); Grafana binds 127.0.0.1 only. `.env.prod.example` documents every setting.
+- `deploy/Dockerfile.server` (Alpine, non-root, static binary, `/readyz` healthcheck) and `deploy/Dockerfile.web` (TinyGo WASM, Vite build, baked into `caddy:2.10-alpine`). `deploy/Caddyfile` proxies only `/syncvault.v1.*`, `/s/*`, `/healthz` and the chunk bucket path; `/metrics` and `/readyz` are 404; everything else is the SPA with `index.html` fallback.
+- Verified locally with `DOMAIN=localhost`, `TLS_MODE=internal`, ports 8088/8443: all services healthy; Playwright `auth`, `files`, `uploads` and `sharing` specs (15 desktop tests: passkeys, multi-chunk upload and download through Caddy and SeaweedFS, resumed upload, public links with password and limit) passed against `https://localhost:8443`. Playwright now honours `E2E_BASE_URL` (no dev server, HTTPS errors ignored).
+- Backups: `deploy/backup` (`backup.sh`, `restore.sh`, `postgres:18-alpine` image). Daily `pg_dump -Fc` at `BACKUP_AT`, retention `BACKUP_RETENTION_DAYS`, optional off-site upload to any S3 endpoint (curl SigV4; tested against the in-stack SeaweedFS), healthcheck on dump age. `deploy/test-backup.sh` registers a user through Caddy, backs up, drops the database, restores and logs in again: passes. `docs/operations.md` covers backup, restore, upgrade and secret rotation.
+- `.github/workflows/release.yml`: on `v*` tags builds the client for windows/amd64, linux/amd64 and darwin arm64+amd64 (native macOS runner, cgo tray), writes `SHA256SUMS`, creates the GitHub release and pushes the server image to GHCR. `workflow_dispatch` is a dry run (artifacts only). Passes actionlint.
+- README: demo GIF (`docs/media/demo.gif`, recorded with `web/scripts/record-demo.mjs` and `docs/media/make-gif.sh`), Mermaid architecture diagram, Deploy it, benchmarks placeholder, ADR index. ADR 0011.
+
+**Decisions for your review** (details in ADR 0011)
+
+- Server image is Alpine rather than distroless so the healthcheck can use `wget`; adding a health subcommand would have meant server code changes.
+- SeaweedFS takes its S3 identity from `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, not `s3.json`.
+- No `ACME_EMAIL` setting: Caddy rejects an empty `email` and a conditional global block is awkward. Certificates work without one.
+- The Postgres dump does not include chunk bytes (SeaweedFS volume); operations.md says to snapshot that volume too.
+- No new code dependencies. Tools used: Docker images `golang:1.27-alpine`, `tinygo/tinygo:0.45.0`, `node:22-alpine`, `caddy:2.10-alpine`, `postgres:18-alpine`; ffmpeg 9.1 (downloaded to `~/tools`) for the GIF.
+- Workflow action versions (`download-artifact@v7`) follow the `@v7` already used in `ci.yml`; actionlint does not check that they exist.
+
+**Known gaps**
+
+- Your remaining steps: (1) a domain pointed at a VM, (2) copy `.env.prod.example` to `.env.prod` and fill it in, (3) run the compose command. Then push, tag `v0.1.0` to exercise the release workflow (the coordinator does this), and put the live link in the README.
+- Never run against a real domain: Let's Encrypt issuance, HTTP-to-HTTPS redirect on port 80, HTTP/3 and the real VM firewall are untested. The local HTTP redirect points at port 443 because of the test port mapping.
+- Release workflow is only linted, not run; macOS amd64 is cross-compiled with cgo on an arm64 runner. Binaries are unsigned and not notarized.
+- Prometheus scrapes `server:8080/metrics`, which CP9 adds; the dashboard is CP9's. The prod Grafana uses the same provisioning directory as dev.
+- The backup healthcheck only checks the local volume; a failed off-site upload prints an error but the dump is kept and the container stays healthy.
+- Safari passkeys still need your macOS check. Benchmarks section of the README is a placeholder for CP9's numbers.
+
 ## CP11: End-to-end encrypted vaults (2026-12-16)
 
 **Built**
