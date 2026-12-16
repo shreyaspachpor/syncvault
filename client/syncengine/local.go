@@ -21,7 +21,6 @@ import (
 	"github.com/shreyaspachpor/syncvault/client/internal/scanner"
 	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
-	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
@@ -188,7 +187,8 @@ func (e *Engine) hashFile(name string) ([]chunkInfo, hashing.Hash, error) {
 		if err != nil {
 			return nil, hashing.Hash{}, err
 		}
-		body, enc := compress.Encode(data)
+		ch.Hash = e.chunkID(data)
+		body, enc := e.encode(data)
 		sum := sha256.Sum256(body)
 		out = append(out, chunkInfo{hash: ch.Hash, off: ch.Offset, n: ch.Length, enc: enc, stored: int64(len(body)),
 			sum: base64.StdEncoding.EncodeToString(sum[:])})
@@ -343,10 +343,10 @@ func (e *Engine) putChunks(ctx context.Context, name string, chunks []chunkInfo,
 		if _, err := f.ReadAt(buf, c.off); err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		if hashing.Sum(buf) != c.hash {
+		if e.chunkID(buf) != c.hash {
 			return errChangedWhileReading
 		}
-		body, _ := compress.Encode(buf) // deterministic: the same bytes and encoding as in StartUpload
+		body, _ := e.encode(buf) // deterministic: the same bytes and encoding as in StartUpload
 		return e.retry(ctx, func() error { return e.api.PutBlob(ctx, m.GetUrl(), m.GetHeaders(), body) })
 	})
 }

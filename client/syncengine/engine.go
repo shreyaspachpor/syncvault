@@ -26,6 +26,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/client/internal/logging"
 	"github.com/shreyaspachpor/syncvault/client/internal/watcher"
 	"github.com/shreyaspachpor/syncvault/client/localdb"
+	"github.com/shreyaspachpor/syncvault/pkg/crypto"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
 
@@ -49,6 +50,8 @@ type Config struct {
 	DeviceName string
 	// Namespace is set for a shared folder's engine (see Syncer); "" is the user's root namespace.
 	Namespace string
+	// Vault is set when the namespace is an end-to-end encrypted vault.
+	Vault *Vault
 	// ReadOnly is for a shared folder the user may only view: files are kept read-only on disk, local
 	// changes are never sent, and the server's state is put back (local edits survive as conflicted copies).
 	ReadOnly bool
@@ -82,6 +85,13 @@ type Deps struct {
 	API         API
 	Store       *localdb.DB
 	Logger      *slog.Logger
+	// Vaults supplies the keys of encrypted shared folders; nil means this client cannot open vaults.
+	Vaults VaultKeys
+}
+
+// VaultKeys finds a vault's key. It fails while the user's private key is not unlocked on this computer.
+type VaultKeys interface {
+	VaultKey(ctx context.Context, namespace string) (crypto.Key, error)
 }
 
 // Status is what the tray shows.

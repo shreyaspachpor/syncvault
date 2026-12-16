@@ -186,9 +186,11 @@ type Syncer struct {
 	root   *Engine
 	events chan Event
 
-	mu    sync.Mutex
-	kids  map[string]*mountEngine // by namespace
-	roles map[string]string
+	mu     sync.Mutex
+	kids   map[string]*mountEngine // by namespace
+	roles  map[string]string
+	enc    map[string]bool   // namespaces that are encrypted vaults
+	failed map[string]string // namespace -> why its engine is not running (a locked vault, say), for Status
 }
 
 type mountEngine struct {
@@ -211,13 +213,13 @@ func NewSyncer(cfg Config, deps Deps) (*Syncer, error) {
 	if !ok {
 		return nil, errors.New("syncengine: the API cannot address shared folders")
 	}
-	cfg.Namespace, cfg.ReadOnly = "", false
+	cfg.Namespace, cfg.ReadOnly, cfg.Vault = "", false, nil
 	root, err := New(cfg, deps)
 	if err != nil {
 		return nil, err
 	}
 	return &Syncer{cfg: cfg, deps: deps, api: sa, root: root, events: make(chan Event, 64),
-		kids: map[string]*mountEngine{}, roles: map[string]string{}}, nil
+		kids: map[string]*mountEngine{}, roles: map[string]string{}, enc: map[string]bool{}, failed: map[string]string{}}, nil
 }
 
 // Root is the engine for the user's own namespace.
@@ -271,8 +273,10 @@ func (s *Syncer) reconcile(ctx context.Context, refreshRoles bool) {
 			s.root.log.Warn("shared folders: listing roles", "err", err)
 		} else {
 			s.roles = map[string]string{}
+			s.enc = map[string]bool{}
 			for _, f := range list {
 				s.roles[f.GetNamespaceId()] = f.GetRole()
+				s.enc[f.GetNamespaceId()] = f.GetEncrypted()
 			}
 		}
 	}
@@ -292,13 +296,21 @@ func (s *Syncer) reconcile(ctx context.Context, refreshRoles bool) {
 			s.detach(ns, k.path)
 		}
 	}
+	for ns := range s.failed {
+		if _, ok := want[ns]; !ok {
+			delete(s.failed, ns)
+		}
+	}
 	for ns, m := range want {
 		if _, ok := s.kids[ns]; ok {
 			continue
 		}
 		if err := s.start(ctx, m); err != nil {
+			s.failed[ns] = fmt.Sprintf("%s: %v", m.Path, err)
 			s.root.log.Warn("shared folder not started", "path", m.Path, "err", err)
+			continue
 		}
+		delete(s.failed, ns)
 	}
 }
 
@@ -311,6 +323,17 @@ func (s *Syncer) readOnly(ns string) bool {
 func (s *Syncer) stateDir(ns string) string { return filepath.Join(s.cfg.StateDir, "shares", ns) }
 
 func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
+	var vault *Vault
+	if s.enc[m.Namespace] {
+		if s.deps.Vaults == nil {
+			return errors.New("this is an encrypted vault and this client has no keys")
+		}
+		key, err := s.deps.Vaults.VaultKey(ctx, m.Namespace)
+		if err != nil {
+			return fmt.Errorf("vault is locked: %w", err)
+		}
+		vault = &Vault{Key: key, Namespace: m.Namespace}
+	}
 	fsys := s.root.fs
 	abs := s.root.abs(m.Path)
 	dir := s.stateDir(m.Namespace)
@@ -337,7 +360,7 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 		}
 	}
 	cfg := s.cfg
-	cfg.Root, cfg.StateDir, cfg.Namespace, cfg.ReadOnly = abs, dir, m.Namespace, ro
+	cfg.Root, cfg.StateDir, cfg.Namespace, cfg.ReadOnly, cfg.Vault = abs, dir, m.Namespace, ro, vault
 	e, err := New(cfg, Deps{API: s.api.Namespace(m.Namespace), FS: s.deps.FS, Clock: s.deps.Clock,
 		Logger: s.root.log.With(slog.String("share", m.Path))})
 	if err != nil {
@@ -486,6 +509,9 @@ func (s *Syncer) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rank := map[string]int{"synced": 0, "syncing": 1, "offline": 2, "paused": 3, "error": 4}
+	for _, msg := range s.failed {
+		out.Errors = append(out.Errors, msg)
+	}
 	for _, k := range s.kids {
 		st := k.e.Status()
 		if rank[st.State] > rank[out.State] {
