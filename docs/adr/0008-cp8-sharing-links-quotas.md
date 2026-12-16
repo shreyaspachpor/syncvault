@@ -42,4 +42,4 @@ CP8 adds `ShareService`, `LinkService`, `AccountService`, the public pages at `/
 
 - One storage-level copy per chunk when a folder is first shared or moved across namespaces: O(chunks) `CopyObject` calls, outside the tree lock.
 - A moved item gets a new id and loses its version history in the target; the history stays in the source's trash for 30 days.
-- Mounts carry no flag in `FileInfo`, so clients learn which folders are mounts from `ListSharedWithMe`. Desktop mounts build on this after CP6.
+- `FileInfo.mount_namespace_id` marks a mount, so clients can tell mounts apart in any listing; `ListSharedWithMe` adds the role and owner. The desktop client runs one sync engine per mount, and view-only mounts are read-only on disk.
