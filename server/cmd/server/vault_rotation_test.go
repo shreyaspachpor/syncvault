@@ -2,11 +2,11 @@ package main
 
 import (
 	"bytes"
-	"sync"
-	"time"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
