@@ -182,7 +182,7 @@ func TestChangeLogPerMutation(t *testing.T) {
 		t.Fatal("name taken: want an error")
 	}
 	_, err = filec.Move(t.Context(), bearer(&v1.MoveRequest{FileId: a.GetId(), NewParentId: b.GetId()}, tok))
-	wantCode(t, err, connect.CodeInvalidArgument)
+	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_MOVE_CYCLE)
 	boom := errors.New("boom")
 	err = db.InTx(t.Context(), pool, func(q *db.Queries) error {
 		if _, err := files.Changes(t.Context(), q, uuid(t, ns), []pgtype.UUID{uuid(t, a.GetId())}, "create", 0, pgtype.UUID{}); err != nil {
