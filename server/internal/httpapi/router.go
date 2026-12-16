@@ -11,6 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 )
 
 // Check reports whether one dependency is reachable.
@@ -20,6 +22,8 @@ type Check func(context.Context) error
 func NewRouter(log *slog.Logger, checks map[string]Check, rpcs map[string]http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, withLogFields, middleware.Recoverer, requestLogger(log))
+	// Prometheus scrape target; internal network only (the production proxy must not route it, CP10).
+	r.Method(http.MethodGet, "/metrics", metrics.Handler())
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

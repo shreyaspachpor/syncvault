@@ -1,5 +1,12 @@
 -- name: ExistingChunks :many
-SELECT hash FROM chunks WHERE namespace_id = sqlc.arg(namespace_id) AND hash = ANY (sqlc.arg(hashes)::text[]);
+-- Also restarts the GC grace period of unreferenced chunks it reports as present, so one that is about to be
+-- reused is not swept before the upload that relies on it commits.
+WITH touched AS (
+    UPDATE chunks u SET last_referenced_at = now()
+    WHERE u.namespace_id = sqlc.arg(namespace_id) AND u.hash = ANY (sqlc.arg(hashes)::text[]) AND u.ref_count = 0
+    RETURNING 1
+)
+SELECT c.hash FROM chunks c WHERE c.namespace_id = sqlc.arg(namespace_id) AND c.hash = ANY (sqlc.arg(hashes)::text[]);
 
 -- name: CreateUploadSession :one
 INSERT INTO upload_sessions (namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, expires_at)

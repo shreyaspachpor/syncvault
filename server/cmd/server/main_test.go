@@ -48,6 +48,8 @@ var (
 	// A second server instance sharing Postgres and Valkey, for cross-instance fan-out. Its heartbeat is long, so
 	// a stream closing there on revocation proves the Valkey event, not the heartbeat's device check.
 	syncB syncvaultv1connect.SyncServiceClient
+	// testBlob is the chunk store the handlers use, for GC tests that look at or tamper with objects.
+	testBlob storage.Blob
 )
 
 func TestMain(m *testing.M) { os.Exit(testMain(m)) }
@@ -87,6 +89,7 @@ func testMain(m *testing.M) int {
 	}
 	s3c := storage.NewS3(s3url, "us-east-1", "syncvault-dev", "syncvault-dev-secret")
 	blob := storage.NewBlob(s3c, s3c, "syncvault-chunks")
+	testBlob = blob
 	if err := blob.EnsureBucket(ctx); err != nil {
 		return fail("bucket", err)
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/storage"
 )
@@ -279,6 +280,7 @@ func (p *Public) writeChunk(ctx context.Context, w io.Writer, c db.GetVersionChu
 	if err != nil {
 		return err
 	}
+	metrics.BytesDownloaded.Add(float64(len(stored)))
 	plain, err := compress.Decode(stored, c.Encoding)
 	if err != nil {
 		return err
