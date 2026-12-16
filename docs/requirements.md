@@ -284,6 +284,7 @@ The server is the single source of truth: every file has a version number that o
 - `ref_count` changes in the same transaction as versions. A chunk with `ref_count = 0` for more than 24 hours is deleted from storage, then from the table; the grace period protects uploads still in flight.
 - A weekly mark-and-sweep recounts references from `version_chunks`, repairs any drift, and reports it as a metric.
 - Objects in the bucket with no table row (abandoned uploads) are deleted after 48 hours.
+- Reusing an unreferenced chunk (`StartUpload` finding it already stored) restarts its grace period, and one advisory lock lets a single server instance run GC at a time (ADR 0009).
 
 ### Limits and names
 

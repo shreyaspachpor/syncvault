@@ -24,9 +24,11 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/devices"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
+	"github.com/shreyaspachpor/syncvault/server/internal/gc"
 	"github.com/shreyaspachpor/syncvault/server/internal/httpapi"
 	"github.com/shreyaspachpor/syncvault/server/internal/keys"
 	"github.com/shreyaspachpor/syncvault/server/internal/links"
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
 	"github.com/shreyaspachpor/syncvault/server/internal/retention"
 	"github.com/shreyaspachpor/syncvault/server/internal/sharing"
@@ -85,6 +87,10 @@ func run(log *slog.Logger) error {
 	}
 
 	go retention.Run(ctx, pool, vk, log, cfg.RetentionInterval)
+	// Keep GC_GRACE at or above the 24h upload-session lifetime, or a slow commit can race a sweep.
+	(&gc.GC{Pool: pool, Blob: blob, Log: log, Grace: cfg.GCGrace, OrphanAge: cfg.GCOrphanAge, ScrubSample: cfg.ScrubSample}).Run(ctx, gc.Schedule{
+		Sweep: cfg.GCSweepInterval, MarkSweep: cfg.GCMarkSweepInterval, Orphans: cfg.GCOrphanInterval, Scrub: cfg.ScrubInterval,
+	})
 
 	errc := make(chan error, 1)
 	go func() {
@@ -114,7 +120,7 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 		return nil, err
 	}
 	tokens := auth.NewTokens(cfg.JWTSecret)
-	interceptor := connect.WithInterceptors(auth.NewInterceptor(tokens, db.New(pool), log))
+	interceptor := connect.WithInterceptors(metrics.Interceptor(), auth.NewInterceptor(tokens, db.New(pool), log))
 	opts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(1<<20))
 	// A 50 GiB file is up to ~205k chunk refs (all but the last chunk are at least 256 KiB).
 	uploadOpts := connect.WithHandlerOptions(interceptor, connect.WithReadMaxBytes(48<<20))
