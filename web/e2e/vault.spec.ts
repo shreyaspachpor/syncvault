@@ -360,6 +360,8 @@ test('a multi-chunk vault file streams to a picked file, byte-identical', async 
   await page.getByLabel('Vault name').fill('Big')
   await page.getByRole('button', { name: 'Create vault' }).click()
   await row(page, 'Big').getByRole('link', { name: 'Big' }).click()
+  // Wait for the vault page itself, or the file can land on the outgoing page's input and be dropped.
+  await expect(page.getByText(/End-to-end encrypted vault/)).toBeVisible()
 
   const big = randomBytes(9 << 20) // several chunks
   await page.getByLabel('Upload files').setInputFiles({
