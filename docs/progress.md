@@ -290,6 +290,8 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Simulator: every even seed runs a vault; the in-memory server enforces vault rules and the run asserts no stored byte holds plaintext.
 - Tests: `TestNoPlaintextInDatabaseOrBucket` scans every table and bucket object (with a control upload to a normal folder proving the scan can find plaintext); key setup/recovery, dedup, sharing and guards; `TestVaultOnDesktop` (two desktops and a real server); Playwright `vault.spec.ts` (browser output checked against Go vectors, then setup, recovery, upload, download, lock, share).
 
+- Plaintext from a vault never reaches the root namespace. A `.syncvault/vault` marker in each vault folder makes the root engine refuse to upload it. A member who loses a vault keeps unsynced edits on their own computer only, and a share lost while the client was off or the vault locked is cleaned up on the next start (`TestVaultOnDesktop`).
+
 **Decisions for your review** (made autonomously; details in ADR 0010)
 
 - Chunk nonce is synthetic (keyed BLAKE3 of the chunk ID), not random: clients re-encode chunks at upload time and must reproduce the bytes whose SHA-256 was announced. The spec said "random nonce".
@@ -305,7 +307,6 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 - Chunk GC and the scrubber (CP9) must skip encrypted namespaces: the server cannot verify a keyed hash.
 - Desktop shares vaults by CLI only; no desktop UI for unlock beyond the CLI.
-- A member removed from a vault has their mount detached; local edits then go to the root engine (can upload plaintext into the root namespace).
 - No key fingerprints to check a recipient's public key; no encrypted names.
 - Web downloads of vault files are held in memory.
 - Passkeys and vaults in Safari are untested.

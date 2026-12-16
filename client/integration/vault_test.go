@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/shreyaspachpor/syncvault/client/internal/api"
 	"github.com/shreyaspachpor/syncvault/client/internal/vault"
 	"github.com/shreyaspachpor/syncvault/pkg/crypto"
@@ -114,6 +116,27 @@ func TestVaultOnDesktop(t *testing.T) {
 			if c.GetEncoding() != "raw" {
 				t.Fatalf("vault chunk stored as %q", c.GetEncoding())
 			}
+		}
+	}
+	// Bob edits while his client is off, then loses the vault. His synced copies go, his draft stays on his
+	// computer, and none of it reaches his own (unencrypted) root on the server.
+	bob.stop()
+	write(t, bob.path("Secrets/draft.txt"), "TOP SECRET draft only on Bob's laptop")
+	if _, err := alice.shares.RemoveMember(ctx, connect.NewRequest(&v1.RemoveMemberRequest{NamespaceId: ns, UserId: bob.id})); err != nil {
+		t.Fatal(err)
+	}
+	bob.run(t)
+	waitFor(t, 30*time.Second, "bob's synced vault files gone", func() bool {
+		_, e1 := os.Stat(bob.path("Secrets/plan.txt"))
+		_, e2 := os.Stat(bob.path("Secrets/big.bin"))
+		return os.IsNotExist(e1) && os.IsNotExist(e2)
+	})
+	if b, err := os.ReadFile(bob.path("Secrets/draft.txt")); err != nil || !bytes.Contains(b, []byte("draft only")) {
+		t.Fatalf("bob's unsynced draft: %q, %v", b, err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if names := bob.rootNames(t); len(names) != 0 {
+			t.Fatalf("vault plaintext reached bob's root on the server: %q", names)
 		}
 	}
 }

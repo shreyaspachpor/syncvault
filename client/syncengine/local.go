@@ -77,7 +77,7 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	}
 	exists := err == nil
 	isDir := exists && st.IsDir()
-	if e.ign.Match(p, isDir) || e.mountUnder(p) { // a mount's contents are its own engine's
+	if e.ign.Match(p, isDir) || e.mountUnder(p) || e.underVault(p) { // a mount's contents are its own engine's
 		return nil
 	}
 	if p == ".syncvaultignore" {
@@ -135,6 +135,10 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 		}
 		if moved, err := e.moveMount(ctx, p); moved || err != nil {
 			return err
+		}
+		if e.hasVaultMarker(p) { // a vault's folder that is not (or no longer) a mount: plaintext stays local
+			e.log.Debug("not uploaded: an encrypted vault's folder", "path", p)
+			return nil
 		}
 		if moved, err := e.moveFolder(ctx, p); moved || err != nil {
 			return err
