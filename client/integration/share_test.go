@@ -27,6 +27,7 @@ type user struct {
 	email  string
 	token  string
 	s      *syncengine.Syncer
+	vaults syncengine.VaultKeys // set before run to let the Syncer open vaults
 	shares syncvaultv1connect.ShareServiceClient
 }
 
@@ -55,7 +56,7 @@ func newUser(t *testing.T, name string) *user {
 func (u *user) run(t *testing.T) {
 	t.Helper()
 	log := slog.New(slog.NewJSONHandler(&u.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	s, err := syncengine.NewSyncer(u.cfg, syncengine.Deps{API: u.api, Logger: log})
+	s, err := syncengine.NewSyncer(u.cfg, syncengine.Deps{API: u.api, Logger: log, Vaults: u.vaults})
 	if err != nil {
 		t.Fatal(err)
 	}
