@@ -143,6 +143,7 @@ type Engine struct {
 	ign        *ignore.Matcher
 	selfWrites map[string]stamp // files the engine wrote, so their watcher echo is not uploaded back
 	attempts   map[string]int
+	stale      map[string]int    // NOT_FOUND failures per path that did not count as attempts
 	moving     map[string]string // file id -> new path, for a Move that failed on the network and is not settled
 
 	mu           sync.Mutex // guards everything below
@@ -193,7 +194,7 @@ func New(cfg Config, deps Deps) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, fs: deps.FS, clock: deps.Clock, api: deps.API, db: deps.Store, log: deps.Logger,
 		signal: make(chan struct{}, 1), events: make(chan Event, 64),
-		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, announced: map[string]int64{}, placing: map[string]bool{}, moving: map[string]string{}, queued: map[string]bool{},
+		selfWrites: map[string]stamp{}, attempts: map[string]int{}, stale: map[string]int{}, pendingDel: map[string]time.Time{}, announced: map[string]int64{}, placing: map[string]bool{}, moving: map[string]string{}, queued: map[string]bool{},
 		needScan: true, needResync: true, remoteDirty: true,
 	}
 	if e.fs == nil {
@@ -598,6 +599,9 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 			e.remoteDirty = true
 			e.mu.Unlock()
 			e.localStreak = maxLocalStreak
+			if e.stale[p]++; e.stale[p] <= maxAttempts { // the pull fixes this: it is not a failed attempt
+				e.attempts[p]--
+			}
 		}
 		e.attempts[p]++
 		if e.attempts[p] < maxAttempts {
@@ -611,6 +615,7 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 		return true, "local", err
 	}
 	delete(e.attempts, p)
+	delete(e.stale, p)
 	return true, "local", nil
 }
 
@@ -662,8 +667,9 @@ func isNotExist(err error) bool { return errors.Is(err, os.ErrNotExist) }
 // maxLocalStreak is how many queued local paths run ahead of a waiting pull before the pull goes first.
 const maxLocalStreak = 200
 
-// localFirst reports whether a pull should wait for a possible local folder move: a queued path that is a folder
-// not synced yet. (A folder gone from disk is not enough: it may be a delete, and the pull must come first.) Such
+// localFirst reports whether a pull should wait for a possible local folder move: a queued path that is a new folder
+// holding every child of a synced folder that is gone from disk (a folder merely missing is not enough: it may be a
+// delete, and the pull must come first). Such
 // a Move must reach the server before the pull applies other devices' moves, so the server's order decides
 // conflicts and a rejected move is undone before the pull places anything in the displaced folder. Plain file
 // work never delays a pull, and a pull waits for at most maxLocalStreak steps.
@@ -677,7 +683,10 @@ func (e *Engine) localFirst() bool {
 	for _, p := range paths {
 		_, known, err := e.db.Get(p)
 		st, serr := e.fs.Stat(e.abs(p))
-		if err == nil && !known && serr == nil && st.IsDir() {
+		if err != nil || known || serr != nil || !st.IsDir() {
+			continue
+		}
+		if _, ok, err := e.moveSource(p); err == nil && ok {
 			e.localStreak++
 			return true
 		}

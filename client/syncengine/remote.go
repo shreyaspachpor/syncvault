@@ -182,7 +182,9 @@ func (e *Engine) applyRemote(ctx context.Context, id string, f *v1.FileInfo, del
 		return nil
 	}
 	if known && ent.Path != p {
-		if err := e.moveLocal(ctx, ent.Path, p); err != nil {
+		if err := e.moveLocal(ctx, ent.Path, p); errors.Is(err, errPlaced) {
+			return nil // placed by a re-check of the whole chain
+		} else if err != nil {
 			return err
 		}
 		ent.Path = p
@@ -234,7 +236,35 @@ func (e *Engine) remotePath(ctx context.Context, f *v1.FileInfo) (string, error)
 	return "", fmt.Errorf("cannot place %s: its folder is not synced", f.GetName())
 }
 
+// errPlaced tells applyRemote that moveLocal already placed the item by re-checking it and its folders.
+var errPlaced = errors.New("placed")
+
 func (e *Engine) moveLocal(ctx context.Context, from, to string) error {
+	if strings.HasPrefix(to, from+"/") { // the server moved this folder under a folder that is still inside it here
+		if mover, ok, err := e.db.Get(from); err != nil {
+			return err
+		} else if ok && !e.placing[mover.FileID] {
+			e.placing[mover.FileID] = true
+			defer delete(e.placing, mover.FileID)
+			var chain []string
+			for a := parent(to); a != from && a != ""; a = parent(a) {
+				chain = append([]string{a}, chain...)
+			}
+			for _, a := range chain { // top-down: bring each ancestor to where the server has it
+				if ent, ok, err := e.db.Get(a); err != nil {
+					return err
+				} else if ok {
+					if err := e.recheck(ctx, ent.FileID); err != nil {
+						return err
+					}
+				}
+			}
+			if err := e.recheck(ctx, mover.FileID); err != nil {
+				return err
+			}
+			return errPlaced
+		}
+	}
 	// The state may still give `to` to another item that has since been deleted or moved on the server:
 	// settle that one first. placing stops a swap (A to B's path, B to A's) from recursing forever.
 	if other, ok, err := e.db.Get(to); err != nil {

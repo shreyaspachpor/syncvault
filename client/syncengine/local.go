@@ -543,14 +543,27 @@ func (e *Engine) moveFile(ctx context.Context, p string, st fs.FileInfo, hash st
 // moveFolder turns a new folder holding every child of a synced folder missing from disk into a Move. Everything
 // under it is then queued, so edits and deletes made along with the move still sync.
 func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
+	c, ok, err := e.moveSource(p)
+	if !ok || err != nil {
+		return false, err
+	}
+	if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
+		return false, err
+	}
+	e.enqueueTree(p)
+	return true, nil
+}
+
+// moveSource finds the synced folder, missing from disk, that the new folder p holds every child of.
+func (e *Engine) moveSource(p string) (localdb.Entry, bool, error) {
 	cands, err := e.missing(true, "")
 	if err != nil {
-		return false, err
+		return localdb.Entry{}, false, err
 	}
 	for _, c := range cands {
 		kids, err := e.db.Children(c.Path)
 		if err != nil {
-			return false, err
+			return localdb.Entry{}, false, err
 		}
 		if len(kids) == 0 && path.Base(c.Path) != path.Base(p) {
 			continue // an empty folder matches only by name
@@ -562,16 +575,11 @@ func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
 				break
 			}
 		}
-		if !all {
-			continue
+		if all {
+			return c, true, nil
 		}
-		if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
-			return false, err
-		}
-		e.enqueueTree(p)
-		return true, nil
 	}
-	return false, nil
+	return localdb.Entry{}, false, nil
 }
 
 // errMovedAside ends handling of a path whose folder was renamed locally; the new path is queued instead.
