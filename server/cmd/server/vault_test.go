@@ -91,8 +91,13 @@ func vaultRefs(key crypto.Key, ns string, data []byte) ([]*v1.ChunkRef, map[stri
 
 func vaultUpload(t *testing.T, tok string, key crypto.Key, ns, name string, data []byte) (*v1.CommitUploadResponse, int) {
 	t.Helper()
+	return vaultUploadAt(t, tok, key, 1, ns, name, data)
+}
+
+func vaultUploadAt(t *testing.T, tok string, key crypto.Key, epoch uint32, ns, name string, data []byte) (*v1.CommitUploadResponse, int) {
+	t.Helper()
 	refs, stored := vaultRefs(key, ns, data)
-	start, err := upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{NamespaceId: ns, Name: name, Size: int64(len(data)), Chunks: refs}, tok))
+	start, err := upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{NamespaceId: ns, Name: name, Size: int64(len(data)), Chunks: refs, KeyEpoch: epoch}, tok))
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -247,7 +252,7 @@ func TestVaultUploadDedupSharingAndGuards(t *testing.T) {
 
 	// Plaintext (or compressed) chunks are not accepted into a vault.
 	refs, _ := chunkRefs(data)
-	_, err = upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{NamespaceId: ns, Name: "plain.bin", Size: int64(len(data)), Chunks: refs}, alice.tok))
+	_, err = upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{NamespaceId: ns, Name: "plain.bin", Size: int64(len(data)), Chunks: refs, KeyEpoch: 1}, alice.tok))
 	wantCode(t, err, connect.CodeInvalidArgument)
 
 	// No public links, no moves in or out.
@@ -267,12 +272,12 @@ func TestVaultUploadDedupSharingAndGuards(t *testing.T) {
 	// Sharing: the owner seals the key to Bob first; the server refuses members it holds no key for.
 	_, err = shareFolder(t, alice.tok, folder.GetId(), &v1.Invite{Email: bob.email, Role: "editor"})
 	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP)
-	_, err = keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: []*v1.NamespaceKey{{UserId: noKeys.id, WrappedKey: make([]byte, 80)}}}, alice.tok))
+	_, err = keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: []*v1.NamespaceKey{{UserId: noKeys.id, Epoch: 1, WrappedKey: make([]byte, 80)}}}, alice.tok))
 	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP)
 	sealedBob, _ := crypto.SealVaultKey(bob.kp.Public, key)
-	_, err = keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: []*v1.NamespaceKey{{UserId: bob.id, WrappedKey: sealedBob}}}, bob.tok))
+	_, err = keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: []*v1.NamespaceKey{{UserId: bob.id, Epoch: 1, WrappedKey: sealedBob}}}, bob.tok))
 	wantCode(t, err, connect.CodeNotFound) // not a member yet; members who are not the owner get permission_denied
-	if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: []*v1.NamespaceKey{{UserId: bob.id, WrappedKey: sealedBob}}}, alice.tok)); err != nil {
+	if _, err := keyc.PutNamespaceKeys(t.Context(), bearer(&v1.PutNamespaceKeysRequest{NamespaceId: ns, Keys: []*v1.NamespaceKey{{UserId: bob.id, Epoch: 1, WrappedKey: sealedBob}}}, alice.tok)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := shareFolder(t, alice.tok, folder.GetId(), &v1.Invite{Email: bob.email, Role: "editor"}); err != nil {
@@ -318,6 +323,14 @@ func TestNoPlaintextInDatabaseOrBucket(t *testing.T) {
 	if _, missing := vaultUpload(t, alice.tok, key, ns, "secret.txt", secret); missing == 0 {
 		t.Fatal("nothing uploaded")
 	}
+	// A rotation changes nothing about what the server can see: the second epoch's content is ciphertext too.
+	key2, _ := crypto.NewVaultKey()
+	if err := rotate(t, alice.tok, ns, 2, sealTo(t, key2, 2, alice)); err != nil {
+		t.Fatal(err)
+	}
+	if _, missing := vaultUploadAt(t, alice.tok, key2, 2, ns, "secret2.txt", secret); missing == 0 {
+		t.Fatal("nothing uploaded under the new epoch")
+	}
 	// Control: the same bytes in a normal folder, stored raw (random tail, so zstd does not help).
 	plain, _ := doUpload(t, alice.tok, upload{name: "plain.txt"}, secret)
 	if plain.GetVersionNo() != 1 {
@@ -346,6 +359,7 @@ func TestNoPlaintextInDatabaseOrBucket(t *testing.T) {
 	vaultIDs := map[string]bool{}
 	for _, c := range chunker.Split(secret) {
 		vaultIDs[crypto.ChunkID(key, secret[c.Offset:c.Offset+int64(c.Length)]).String()] = true
+		vaultIDs[crypto.ChunkID(key2, secret[c.Offset:c.Offset+int64(c.Length)]).String()] = true
 	}
 	var dump strings.Builder
 	for _, tbl := range tables {

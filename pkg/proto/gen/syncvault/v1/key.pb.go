@@ -557,9 +557,12 @@ func (x *CreateVaultResponse) GetFolder() *FileInfo {
 }
 
 type NamespaceKey struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	WrappedKey    []byte                 `protobuf:"bytes,2,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty in GetNamespaceKeyResponse (the caller's own).
+	UserId     string `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	WrappedKey []byte `protobuf:"bytes,2,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
+	// The key generation, from 1; PutNamespaceKeys accepts epochs up to the vault's current one.
+	Epoch         uint32 `protobuf:"varint,3,opt,name=epoch,proto3" json:"epoch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -606,6 +609,13 @@ func (x *NamespaceKey) GetWrappedKey() []byte {
 		return x.WrappedKey
 	}
 	return nil
+}
+
+func (x *NamespaceKey) GetEpoch() uint32 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
 }
 
 type PutNamespaceKeysRequest struct {
@@ -743,8 +753,12 @@ func (x *GetNamespaceKeyRequest) GetNamespaceId() string {
 type GetNamespaceKeyResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Encrypted bool                   `protobuf:"varint,1,opt,name=encrypted,proto3" json:"encrypted,omitempty"`
-	// The vault key sealed to the caller's public key; empty when not encrypted.
-	WrappedKey    []byte `protobuf:"bytes,2,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
+	// The current vault key sealed to the caller's public key; empty when not encrypted.
+	WrappedKey []byte `protobuf:"bytes,2,opt,name=wrapped_key,json=wrappedKey,proto3" json:"wrapped_key,omitempty"`
+	// The vault's current key epoch (0 when not encrypted).
+	KeyEpoch uint32 `protobuf:"varint,3,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
+	// Every epoch's key the caller holds, oldest first, so older content stays readable.
+	Keys          []*NamespaceKey `protobuf:"bytes,4,rep,name=keys,proto3" json:"keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -793,6 +807,275 @@ func (x *GetNamespaceKeyResponse) GetWrappedKey() []byte {
 	return nil
 }
 
+func (x *GetNamespaceKeyResponse) GetKeyEpoch() uint32 {
+	if x != nil {
+		return x.KeyEpoch
+	}
+	return 0
+}
+
+func (x *GetNamespaceKeyResponse) GetKeys() []*NamespaceKey {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+type RotateNamespaceKeyRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	NamespaceId string                 `protobuf:"bytes,1,opt,name=namespace_id,json=namespaceId,proto3" json:"namespace_id,omitempty"`
+	// Must be the current epoch plus one; FAILED_PRECONDITION (STALE_KEY_EPOCH) when someone else rotated first.
+	NewEpoch uint32 `protobuf:"varint,2,opt,name=new_epoch,json=newEpoch,proto3" json:"new_epoch,omitempty"`
+	// The new key sealed to every current member, and only to them; FAILED_PRECONDITION when one is missing.
+	Keys          []*NamespaceKey `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RotateNamespaceKeyRequest) Reset() {
+	*x = RotateNamespaceKeyRequest{}
+	mi := &file_syncvault_v1_key_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RotateNamespaceKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RotateNamespaceKeyRequest) ProtoMessage() {}
+
+func (x *RotateNamespaceKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_key_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RotateNamespaceKeyRequest.ProtoReflect.Descriptor instead.
+func (*RotateNamespaceKeyRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_key_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RotateNamespaceKeyRequest) GetNamespaceId() string {
+	if x != nil {
+		return x.NamespaceId
+	}
+	return ""
+}
+
+func (x *RotateNamespaceKeyRequest) GetNewEpoch() uint32 {
+	if x != nil {
+		return x.NewEpoch
+	}
+	return 0
+}
+
+func (x *RotateNamespaceKeyRequest) GetKeys() []*NamespaceKey {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+type RotateNamespaceKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RotateNamespaceKeyResponse) Reset() {
+	*x = RotateNamespaceKeyResponse{}
+	mi := &file_syncvault_v1_key_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RotateNamespaceKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RotateNamespaceKeyResponse) ProtoMessage() {}
+
+func (x *RotateNamespaceKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_key_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RotateNamespaceKeyResponse.ProtoReflect.Descriptor instead.
+func (*RotateNamespaceKeyResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_key_proto_rawDescGZIP(), []int{16}
+}
+
+type ListVaultMembersRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NamespaceId   string                 `protobuf:"bytes,1,opt,name=namespace_id,json=namespaceId,proto3" json:"namespace_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVaultMembersRequest) Reset() {
+	*x = ListVaultMembersRequest{}
+	mi := &file_syncvault_v1_key_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVaultMembersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVaultMembersRequest) ProtoMessage() {}
+
+func (x *ListVaultMembersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_key_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVaultMembersRequest.ProtoReflect.Descriptor instead.
+func (*ListVaultMembersRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_key_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListVaultMembersRequest) GetNamespaceId() string {
+	if x != nil {
+		return x.NamespaceId
+	}
+	return ""
+}
+
+type VaultMember struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	UserId string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Role   string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
+	// Empty when the member has not set up encryption (cannot happen for a vault member).
+	PublicKey     []byte `protobuf:"bytes,3,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VaultMember) Reset() {
+	*x = VaultMember{}
+	mi := &file_syncvault_v1_key_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VaultMember) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VaultMember) ProtoMessage() {}
+
+func (x *VaultMember) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_key_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VaultMember.ProtoReflect.Descriptor instead.
+func (*VaultMember) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_key_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *VaultMember) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *VaultMember) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *VaultMember) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
+	}
+	return nil
+}
+
+type ListVaultMembersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	KeyEpoch      uint32                 `protobuf:"varint,1,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
+	Members       []*VaultMember         `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVaultMembersResponse) Reset() {
+	*x = ListVaultMembersResponse{}
+	mi := &file_syncvault_v1_key_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVaultMembersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVaultMembersResponse) ProtoMessage() {}
+
+func (x *ListVaultMembersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_key_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVaultMembersResponse.ProtoReflect.Descriptor instead.
+func (*ListVaultMembersResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_key_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ListVaultMembersResponse) GetKeyEpoch() uint32 {
+	if x != nil {
+		return x.KeyEpoch
+	}
+	return 0
+}
+
+func (x *ListVaultMembersResponse) GetMembers() []*VaultMember {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
 var File_syncvault_v1_key_proto protoreflect.FileDescriptor
 
 const file_syncvault_v1_key_proto_rawDesc = "" +
@@ -835,21 +1118,39 @@ const file_syncvault_v1_key_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"h\n" +
 	"\x13CreateVaultResponse\x12!\n" +
 	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12.\n" +
-	"\x06folder\x18\x02 \x01(\v2\x16.syncvault.v1.FileInfoR\x06folder\"H\n" +
+	"\x06folder\x18\x02 \x01(\v2\x16.syncvault.v1.FileInfoR\x06folder\"^\n" +
 	"\fNamespaceKey\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1f\n" +
 	"\vwrapped_key\x18\x02 \x01(\fR\n" +
-	"wrappedKey\"l\n" +
+	"wrappedKey\x12\x14\n" +
+	"\x05epoch\x18\x03 \x01(\rR\x05epoch\"l\n" +
 	"\x17PutNamespaceKeysRequest\x12!\n" +
 	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12.\n" +
 	"\x04keys\x18\x02 \x03(\v2\x1a.syncvault.v1.NamespaceKeyR\x04keys\"\x1a\n" +
 	"\x18PutNamespaceKeysResponse\";\n" +
 	"\x16GetNamespaceKeyRequest\x12!\n" +
-	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\"X\n" +
+	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\"\xa5\x01\n" +
 	"\x17GetNamespaceKeyResponse\x12\x1c\n" +
 	"\tencrypted\x18\x01 \x01(\bR\tencrypted\x12\x1f\n" +
 	"\vwrapped_key\x18\x02 \x01(\fR\n" +
-	"wrappedKey2\xf9\x04\n" +
+	"wrappedKey\x12\x1b\n" +
+	"\tkey_epoch\x18\x03 \x01(\rR\bkeyEpoch\x12.\n" +
+	"\x04keys\x18\x04 \x03(\v2\x1a.syncvault.v1.NamespaceKeyR\x04keys\"\x8b\x01\n" +
+	"\x19RotateNamespaceKeyRequest\x12!\n" +
+	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12\x1b\n" +
+	"\tnew_epoch\x18\x02 \x01(\rR\bnewEpoch\x12.\n" +
+	"\x04keys\x18\x03 \x03(\v2\x1a.syncvault.v1.NamespaceKeyR\x04keys\"\x1c\n" +
+	"\x1aRotateNamespaceKeyResponse\"<\n" +
+	"\x17ListVaultMembersRequest\x12!\n" +
+	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\"Y\n" +
+	"\vVaultMember\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
+	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x03 \x01(\fR\tpublicKey\"l\n" +
+	"\x18ListVaultMembersResponse\x12\x1b\n" +
+	"\tkey_epoch\x18\x01 \x01(\rR\bkeyEpoch\x123\n" +
+	"\amembers\x18\x02 \x03(\v2\x19.syncvault.v1.VaultMemberR\amembers2\xc5\x06\n" +
 	"\n" +
 	"KeyService\x12L\n" +
 	"\tSetupKeys\x12\x1e.syncvault.v1.SetupKeysRequest\x1a\x1f.syncvault.v1.SetupKeysResponse\x12L\n" +
@@ -858,7 +1159,9 @@ const file_syncvault_v1_key_proto_rawDesc = "" +
 	"\fGetPublicKey\x12!.syncvault.v1.GetPublicKeyRequest\x1a\".syncvault.v1.GetPublicKeyResponse\x12R\n" +
 	"\vCreateVault\x12 .syncvault.v1.CreateVaultRequest\x1a!.syncvault.v1.CreateVaultResponse\x12a\n" +
 	"\x10PutNamespaceKeys\x12%.syncvault.v1.PutNamespaceKeysRequest\x1a&.syncvault.v1.PutNamespaceKeysResponse\x12^\n" +
-	"\x0fGetNamespaceKey\x12$.syncvault.v1.GetNamespaceKeyRequest\x1a%.syncvault.v1.GetNamespaceKeyResponseB\xb9\x01\n" +
+	"\x0fGetNamespaceKey\x12$.syncvault.v1.GetNamespaceKeyRequest\x1a%.syncvault.v1.GetNamespaceKeyResponse\x12g\n" +
+	"\x12RotateNamespaceKey\x12'.syncvault.v1.RotateNamespaceKeyRequest\x1a(.syncvault.v1.RotateNamespaceKeyResponse\x12a\n" +
+	"\x10ListVaultMembers\x12%.syncvault.v1.ListVaultMembersRequest\x1a&.syncvault.v1.ListVaultMembersResponseB\xb9\x01\n" +
 	"\x10com.syncvault.v1B\bKeyProtoP\x01ZJgithub.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1;syncvaultv1\xa2\x02\x03SXX\xaa\x02\fSyncvault.V1\xca\x02\fSyncvault\\V1\xe2\x02\x18Syncvault\\V1\\GPBMetadata\xea\x02\rSyncvault::V1b\x06proto3"
 
 var (
@@ -873,47 +1176,59 @@ func file_syncvault_v1_key_proto_rawDescGZIP() []byte {
 	return file_syncvault_v1_key_proto_rawDescData
 }
 
-var file_syncvault_v1_key_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_syncvault_v1_key_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_syncvault_v1_key_proto_goTypes = []any{
-	(*SetupKeysRequest)(nil),         // 0: syncvault.v1.SetupKeysRequest
-	(*SetupKeysResponse)(nil),        // 1: syncvault.v1.SetupKeysResponse
-	(*GetMyKeysRequest)(nil),         // 2: syncvault.v1.GetMyKeysRequest
-	(*GetMyKeysResponse)(nil),        // 3: syncvault.v1.GetMyKeysResponse
-	(*ChangePassphraseRequest)(nil),  // 4: syncvault.v1.ChangePassphraseRequest
-	(*ChangePassphraseResponse)(nil), // 5: syncvault.v1.ChangePassphraseResponse
-	(*GetPublicKeyRequest)(nil),      // 6: syncvault.v1.GetPublicKeyRequest
-	(*GetPublicKeyResponse)(nil),     // 7: syncvault.v1.GetPublicKeyResponse
-	(*CreateVaultRequest)(nil),       // 8: syncvault.v1.CreateVaultRequest
-	(*CreateVaultResponse)(nil),      // 9: syncvault.v1.CreateVaultResponse
-	(*NamespaceKey)(nil),             // 10: syncvault.v1.NamespaceKey
-	(*PutNamespaceKeysRequest)(nil),  // 11: syncvault.v1.PutNamespaceKeysRequest
-	(*PutNamespaceKeysResponse)(nil), // 12: syncvault.v1.PutNamespaceKeysResponse
-	(*GetNamespaceKeyRequest)(nil),   // 13: syncvault.v1.GetNamespaceKeyRequest
-	(*GetNamespaceKeyResponse)(nil),  // 14: syncvault.v1.GetNamespaceKeyResponse
-	(*FileInfo)(nil),                 // 15: syncvault.v1.FileInfo
+	(*SetupKeysRequest)(nil),           // 0: syncvault.v1.SetupKeysRequest
+	(*SetupKeysResponse)(nil),          // 1: syncvault.v1.SetupKeysResponse
+	(*GetMyKeysRequest)(nil),           // 2: syncvault.v1.GetMyKeysRequest
+	(*GetMyKeysResponse)(nil),          // 3: syncvault.v1.GetMyKeysResponse
+	(*ChangePassphraseRequest)(nil),    // 4: syncvault.v1.ChangePassphraseRequest
+	(*ChangePassphraseResponse)(nil),   // 5: syncvault.v1.ChangePassphraseResponse
+	(*GetPublicKeyRequest)(nil),        // 6: syncvault.v1.GetPublicKeyRequest
+	(*GetPublicKeyResponse)(nil),       // 7: syncvault.v1.GetPublicKeyResponse
+	(*CreateVaultRequest)(nil),         // 8: syncvault.v1.CreateVaultRequest
+	(*CreateVaultResponse)(nil),        // 9: syncvault.v1.CreateVaultResponse
+	(*NamespaceKey)(nil),               // 10: syncvault.v1.NamespaceKey
+	(*PutNamespaceKeysRequest)(nil),    // 11: syncvault.v1.PutNamespaceKeysRequest
+	(*PutNamespaceKeysResponse)(nil),   // 12: syncvault.v1.PutNamespaceKeysResponse
+	(*GetNamespaceKeyRequest)(nil),     // 13: syncvault.v1.GetNamespaceKeyRequest
+	(*GetNamespaceKeyResponse)(nil),    // 14: syncvault.v1.GetNamespaceKeyResponse
+	(*RotateNamespaceKeyRequest)(nil),  // 15: syncvault.v1.RotateNamespaceKeyRequest
+	(*RotateNamespaceKeyResponse)(nil), // 16: syncvault.v1.RotateNamespaceKeyResponse
+	(*ListVaultMembersRequest)(nil),    // 17: syncvault.v1.ListVaultMembersRequest
+	(*VaultMember)(nil),                // 18: syncvault.v1.VaultMember
+	(*ListVaultMembersResponse)(nil),   // 19: syncvault.v1.ListVaultMembersResponse
+	(*FileInfo)(nil),                   // 20: syncvault.v1.FileInfo
 }
 var file_syncvault_v1_key_proto_depIdxs = []int32{
-	15, // 0: syncvault.v1.CreateVaultResponse.folder:type_name -> syncvault.v1.FileInfo
+	20, // 0: syncvault.v1.CreateVaultResponse.folder:type_name -> syncvault.v1.FileInfo
 	10, // 1: syncvault.v1.PutNamespaceKeysRequest.keys:type_name -> syncvault.v1.NamespaceKey
-	0,  // 2: syncvault.v1.KeyService.SetupKeys:input_type -> syncvault.v1.SetupKeysRequest
-	2,  // 3: syncvault.v1.KeyService.GetMyKeys:input_type -> syncvault.v1.GetMyKeysRequest
-	4,  // 4: syncvault.v1.KeyService.ChangePassphrase:input_type -> syncvault.v1.ChangePassphraseRequest
-	6,  // 5: syncvault.v1.KeyService.GetPublicKey:input_type -> syncvault.v1.GetPublicKeyRequest
-	8,  // 6: syncvault.v1.KeyService.CreateVault:input_type -> syncvault.v1.CreateVaultRequest
-	11, // 7: syncvault.v1.KeyService.PutNamespaceKeys:input_type -> syncvault.v1.PutNamespaceKeysRequest
-	13, // 8: syncvault.v1.KeyService.GetNamespaceKey:input_type -> syncvault.v1.GetNamespaceKeyRequest
-	1,  // 9: syncvault.v1.KeyService.SetupKeys:output_type -> syncvault.v1.SetupKeysResponse
-	3,  // 10: syncvault.v1.KeyService.GetMyKeys:output_type -> syncvault.v1.GetMyKeysResponse
-	5,  // 11: syncvault.v1.KeyService.ChangePassphrase:output_type -> syncvault.v1.ChangePassphraseResponse
-	7,  // 12: syncvault.v1.KeyService.GetPublicKey:output_type -> syncvault.v1.GetPublicKeyResponse
-	9,  // 13: syncvault.v1.KeyService.CreateVault:output_type -> syncvault.v1.CreateVaultResponse
-	12, // 14: syncvault.v1.KeyService.PutNamespaceKeys:output_type -> syncvault.v1.PutNamespaceKeysResponse
-	14, // 15: syncvault.v1.KeyService.GetNamespaceKey:output_type -> syncvault.v1.GetNamespaceKeyResponse
-	9,  // [9:16] is the sub-list for method output_type
-	2,  // [2:9] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	10, // 2: syncvault.v1.GetNamespaceKeyResponse.keys:type_name -> syncvault.v1.NamespaceKey
+	10, // 3: syncvault.v1.RotateNamespaceKeyRequest.keys:type_name -> syncvault.v1.NamespaceKey
+	18, // 4: syncvault.v1.ListVaultMembersResponse.members:type_name -> syncvault.v1.VaultMember
+	0,  // 5: syncvault.v1.KeyService.SetupKeys:input_type -> syncvault.v1.SetupKeysRequest
+	2,  // 6: syncvault.v1.KeyService.GetMyKeys:input_type -> syncvault.v1.GetMyKeysRequest
+	4,  // 7: syncvault.v1.KeyService.ChangePassphrase:input_type -> syncvault.v1.ChangePassphraseRequest
+	6,  // 8: syncvault.v1.KeyService.GetPublicKey:input_type -> syncvault.v1.GetPublicKeyRequest
+	8,  // 9: syncvault.v1.KeyService.CreateVault:input_type -> syncvault.v1.CreateVaultRequest
+	11, // 10: syncvault.v1.KeyService.PutNamespaceKeys:input_type -> syncvault.v1.PutNamespaceKeysRequest
+	13, // 11: syncvault.v1.KeyService.GetNamespaceKey:input_type -> syncvault.v1.GetNamespaceKeyRequest
+	15, // 12: syncvault.v1.KeyService.RotateNamespaceKey:input_type -> syncvault.v1.RotateNamespaceKeyRequest
+	17, // 13: syncvault.v1.KeyService.ListVaultMembers:input_type -> syncvault.v1.ListVaultMembersRequest
+	1,  // 14: syncvault.v1.KeyService.SetupKeys:output_type -> syncvault.v1.SetupKeysResponse
+	3,  // 15: syncvault.v1.KeyService.GetMyKeys:output_type -> syncvault.v1.GetMyKeysResponse
+	5,  // 16: syncvault.v1.KeyService.ChangePassphrase:output_type -> syncvault.v1.ChangePassphraseResponse
+	7,  // 17: syncvault.v1.KeyService.GetPublicKey:output_type -> syncvault.v1.GetPublicKeyResponse
+	9,  // 18: syncvault.v1.KeyService.CreateVault:output_type -> syncvault.v1.CreateVaultResponse
+	12, // 19: syncvault.v1.KeyService.PutNamespaceKeys:output_type -> syncvault.v1.PutNamespaceKeysResponse
+	14, // 20: syncvault.v1.KeyService.GetNamespaceKey:output_type -> syncvault.v1.GetNamespaceKeyResponse
+	16, // 21: syncvault.v1.KeyService.RotateNamespaceKey:output_type -> syncvault.v1.RotateNamespaceKeyResponse
+	19, // 22: syncvault.v1.KeyService.ListVaultMembers:output_type -> syncvault.v1.ListVaultMembersResponse
+	14, // [14:23] is the sub-list for method output_type
+	5,  // [5:14] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_syncvault_v1_key_proto_init() }
@@ -928,7 +1243,7 @@ func file_syncvault_v1_key_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_syncvault_v1_key_proto_rawDesc), len(file_syncvault_v1_key_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

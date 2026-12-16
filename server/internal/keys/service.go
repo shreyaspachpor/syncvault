@@ -200,7 +200,7 @@ func (s *Service) createVault(ctx context.Context, id auth.Identity, m *v1.Creat
 		if _, err := q.UpsertMember(ctx, db.UpsertMemberParams{NamespaceID: ns, UserID: id.UserID, Role: "owner", MountName: &name}); err != nil {
 			return err
 		}
-		if err := q.UpsertNamespaceKey(ctx, db.UpsertNamespaceKeyParams{NamespaceID: ns, UserID: id.UserID, WrappedKey: m.GetWrappedKey()}); err != nil {
+		if err := q.UpsertNamespaceKey(ctx, db.UpsertNamespaceKeyParams{NamespaceID: ns, UserID: id.UserID, Epoch: 1, WrappedKey: m.GetWrappedKey()}); err != nil {
 			return err
 		}
 		if seq, err = files.Changes(ctx, q, root, []pgtype.UUID{mid}, "create", 0, id.DeviceID); err != nil {
@@ -240,17 +240,20 @@ func (s *Service) putKeys(ctx context.Context, id auth.Identity, m *v1.PutNamesp
 	if a.Role != "owner" {
 		return connect.NewError(connect.CodePermissionDenied, errors.New("only the vault's owner can share its key"))
 	}
-	if enc, err := s.q.IsNamespaceEncrypted(ctx, a.NamespaceID); err != nil {
+	ep, err := s.q.GetNamespaceEpoch(ctx, a.NamespaceID)
+	if err != nil {
 		return err
-	} else if !enc {
+	}
+	if !ep.Encrypted {
 		return invalid("this folder is not a vault")
 	}
 	if len(m.GetKeys()) > maxKeysAtOnce {
 		return invalid("too many keys in one call")
 	}
 	type put struct {
-		user pgtype.UUID
-		key  []byte
+		user  pgtype.UUID
+		epoch int32
+		key   []byte
 	}
 	var puts []put
 	for _, k := range m.GetKeys() {
@@ -258,16 +261,19 @@ func (s *Service) putKeys(ctx context.Context, id auth.Identity, m *v1.PutNamesp
 		if u.Scan(k.GetUserId()) != nil || len(k.GetWrappedKey()) != sealedKeySize {
 			return invalid("each key needs a user_id and a sealed 32-byte vault key")
 		}
+		if k.GetEpoch() < 1 || int64(k.GetEpoch()) > int64(ep.KeyEpoch) {
+			return invalid("each key needs an epoch between 1 and the vault's current epoch")
+		}
 		if ok, err := s.q.HasUserKeys(ctx, u); err != nil {
 			return err
 		} else if !ok {
 			return notSetUp("a recipient has not set up encryption yet")
 		}
-		puts = append(puts, put{u, k.GetWrappedKey()})
+		puts = append(puts, put{u, int32(k.GetEpoch()), k.GetWrappedKey()}) //nolint:gosec // checked above
 	}
 	return db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		for _, p := range puts {
-			if err := q.UpsertNamespaceKey(ctx, db.UpsertNamespaceKeyParams{NamespaceID: a.NamespaceID, UserID: p.user, WrappedKey: p.key}); err != nil {
+			if err := q.UpsertNamespaceKey(ctx, db.UpsertNamespaceKeyParams{NamespaceID: a.NamespaceID, UserID: p.user, Epoch: p.epoch, WrappedKey: p.key}); err != nil {
 				return err
 			}
 		}
@@ -286,14 +292,143 @@ func (s *Service) GetNamespaceKey(ctx context.Context, req *connect.Request[v1.G
 		if err != nil {
 			return nil, err
 		}
-		k, err := s.q.GetNamespaceKey(ctx, db.GetNamespaceKeyParams{NamespaceID: a.NamespaceID, UserID: id.UserID})
+		ep, err := s.q.GetNamespaceEpoch(ctx, a.NamespaceID)
 		if err != nil {
 			return nil, err
 		}
-		if k.Encrypted && len(k.WrappedKey) == 0 {
+		if !ep.Encrypted {
+			return &v1.GetNamespaceKeyResponse{}, nil
+		}
+		rows, err := s.q.ListMemberKeys(ctx, db.ListMemberKeysParams{NamespaceID: a.NamespaceID, UserID: id.UserID})
+		if err != nil {
+			return nil, err
+		}
+		out := &v1.GetNamespaceKeyResponse{Encrypted: true, KeyEpoch: uint32(ep.KeyEpoch)} //nolint:gosec // positive
+		for _, r := range rows {
+			out.Keys = append(out.Keys, &v1.NamespaceKey{Epoch: uint32(r.Epoch), WrappedKey: r.WrappedKey}) //nolint:gosec // positive
+			if r.Epoch == ep.KeyEpoch {
+				out.WrappedKey = r.WrappedKey
+			}
+		}
+		if len(out.WrappedKey) == 0 { // no key for the current epoch: not usable
 			return nil, namespaces.NotFound()
 		}
-		return &v1.GetNamespaceKeyResponse{Encrypted: k.Encrypted, WrappedKey: k.WrappedKey}, nil
+		return out, nil
+	}()
+	if err != nil {
+		return nil, files.Fail(ctx, s.log, err)
+	}
+	return connect.NewResponse(res), nil
+}
+
+// RotateNamespaceKey implements KeyService.RotateNamespaceKey (ADR 0012). The new key was generated and sealed
+// by the caller's client; the server checks rights, the epoch and that every current member got a copy.
+func (s *Service) RotateNamespaceKey(ctx context.Context, req *connect.Request[v1.RotateNamespaceKeyRequest]) (*connect.Response[v1.RotateNamespaceKeyResponse], error) {
+	id, err := auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.rotate(ctx, id, req.Msg); err != nil {
+		return nil, files.Fail(ctx, s.log, err)
+	}
+	return connect.NewResponse(&v1.RotateNamespaceKeyResponse{}), nil
+}
+
+func staleEpoch(msg string) error {
+	return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH, msg)
+}
+
+func (s *Service) rotate(ctx context.Context, id auth.Identity, m *v1.RotateNamespaceKeyRequest) error {
+	a, err := namespaces.Resolve(ctx, s.q, id.UserID, m.GetNamespaceId())
+	if err != nil {
+		return err
+	}
+	if err := a.RequireWrite(); err != nil {
+		return err
+	}
+	if m.GetNewEpoch() < 2 || m.GetNewEpoch() > 1<<30 {
+		return invalid("new_epoch must be the current epoch plus one")
+	}
+	if len(m.GetKeys()) > maxKeysAtOnce {
+		return invalid("too many keys in one call")
+	}
+	newEpoch := int32(m.GetNewEpoch()) //nolint:gosec // bounded above
+	keys := map[pgtype.UUID][]byte{}
+	for _, k := range m.GetKeys() {
+		var u pgtype.UUID
+		if u.Scan(k.GetUserId()) != nil || len(k.GetWrappedKey()) != sealedKeySize {
+			return invalid("each key needs a user_id and a sealed 32-byte vault key")
+		}
+		if _, dup := keys[u]; dup {
+			return invalid("a user appears twice")
+		}
+		keys[u] = k.GetWrappedKey()
+	}
+	return db.InTx(ctx, s.pool, func(q *db.Queries) error {
+		ep, err := q.GetNamespaceEpoch(ctx, a.NamespaceID)
+		if err != nil {
+			return err
+		}
+		if !ep.Encrypted {
+			return invalid("this folder is not a vault")
+		}
+		// The compare-and-set takes the row lock: commits that read the epoch (FOR SHARE) finish first or wait.
+		if n, err := q.BumpNamespaceEpoch(ctx, db.BumpNamespaceEpochParams{ID: a.NamespaceID, NewEpoch: newEpoch}); err != nil {
+			return err
+		} else if n == 0 {
+			return staleEpoch("the vault key was rotated by someone else; fetch the new key and retry")
+		}
+		members, err := q.ListVaultMembers(ctx, a.NamespaceID)
+		if err != nil {
+			return err
+		}
+		if len(members) != len(keys) {
+			return precondition("seal the new key to every current member and to nobody else (a member was added or removed; list the members again)")
+		}
+		for _, mem := range members {
+			key, ok := keys[mem.UserID]
+			if !ok {
+				return precondition("seal the new key to every current member and to nobody else (a member was added or removed; list the members again)")
+			}
+			if err := q.UpsertNamespaceKey(ctx, db.UpsertNamespaceKeyParams{NamespaceID: a.NamespaceID, UserID: mem.UserID, Epoch: newEpoch, WrappedKey: key}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func precondition(msg string) error {
+	return connect.NewError(connect.CodeFailedPrecondition, errors.New(msg))
+}
+
+// ListVaultMembers implements KeyService.ListVaultMembers.
+func (s *Service) ListVaultMembers(ctx context.Context, req *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
+	id, err := auth.Caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := func() (*v1.ListVaultMembersResponse, error) {
+		a, err := namespaces.Resolve(ctx, s.q, id.UserID, req.Msg.GetNamespaceId())
+		if err != nil {
+			return nil, err
+		}
+		ep, err := s.q.GetNamespaceEpoch(ctx, a.NamespaceID)
+		if err != nil {
+			return nil, err
+		}
+		if !ep.Encrypted {
+			return nil, invalid("this folder is not a vault")
+		}
+		rows, err := s.q.ListVaultMembers(ctx, a.NamespaceID)
+		if err != nil {
+			return nil, err
+		}
+		out := &v1.ListVaultMembersResponse{KeyEpoch: uint32(ep.KeyEpoch)} //nolint:gosec // positive
+		for _, r := range rows {
+			out.Members = append(out.Members, &v1.VaultMember{UserId: r.UserID.String(), Role: r.Role, PublicKey: r.PublicKey})
+		}
+		return out, nil
 	}()
 	if err != nil {
 		return nil, files.Fail(ctx, s.log, err)

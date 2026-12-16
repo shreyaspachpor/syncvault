@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file syncvault/v1/key.proto.
  */
 export const file_syncvault_v1_key: GenFile = /*@__PURE__*/
-  fileDesc("ChZzeW5jdmF1bHQvdjEva2V5LnByb3RvEgxzeW5jdmF1bHQudjEikwEKEFNldHVwS2V5c1JlcXVlc3QSEgoKcHVibGljX2tleRgBIAEoDBIdChVlbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYAiABKAwSEAoIa2RmX3NhbHQYAyABKAwSEgoKa2RmX3BhcmFtcxgEIAEoCRImCh5yZWNvdmVyeV9lbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYBSABKAwiEwoRU2V0dXBLZXlzUmVzcG9uc2UiEgoQR2V0TXlLZXlzUmVxdWVzdCKUAQoRR2V0TXlLZXlzUmVzcG9uc2USEgoKcHVibGljX2tleRgBIAEoDBIdChVlbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYAiABKAwSEAoIa2RmX3NhbHQYAyABKAwSEgoKa2RmX3BhcmFtcxgEIAEoCRImCh5yZWNvdmVyeV9lbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYBSABKAwiXgoXQ2hhbmdlUGFzc3BocmFzZVJlcXVlc3QSHQoVZW5jcnlwdGVkX3ByaXZhdGVfa2V5GAEgASgMEhAKCGtkZl9zYWx0GAIgASgMEhIKCmtkZl9wYXJhbXMYAyABKAkiGgoYQ2hhbmdlUGFzc3BocmFzZVJlc3BvbnNlIiQKE0dldFB1YmxpY0tleVJlcXVlc3QSDQoFZW1haWwYASABKAkiOwoUR2V0UHVibGljS2V5UmVzcG9uc2USDwoHdXNlcl9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgMIlAKEkNyZWF0ZVZhdWx0UmVxdWVzdBIMCgRuYW1lGAEgASgJEhMKC3dyYXBwZWRfa2V5GAIgASgMEhcKD2lkZW1wb3RlbmN5X2tleRgDIAEoCSJTChNDcmVhdGVWYXVsdFJlc3BvbnNlEhQKDG5hbWVzcGFjZV9pZBgBIAEoCRImCgZmb2xkZXIYAiABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8iNAoMTmFtZXNwYWNlS2V5Eg8KB3VzZXJfaWQYASABKAkSEwoLd3JhcHBlZF9rZXkYAiABKAwiWQoXUHV0TmFtZXNwYWNlS2V5c1JlcXVlc3QSFAoMbmFtZXNwYWNlX2lkGAEgASgJEigKBGtleXMYAiADKAsyGi5zeW5jdmF1bHQudjEuTmFtZXNwYWNlS2V5IhoKGFB1dE5hbWVzcGFjZUtleXNSZXNwb25zZSIuChZHZXROYW1lc3BhY2VLZXlSZXF1ZXN0EhQKDG5hbWVzcGFjZV9pZBgBIAEoCSJBChdHZXROYW1lc3BhY2VLZXlSZXNwb25zZRIRCgllbmNyeXB0ZWQYASABKAgSEwoLd3JhcHBlZF9rZXkYAiABKAwy+QQKCktleVNlcnZpY2USTAoJU2V0dXBLZXlzEh4uc3luY3ZhdWx0LnYxLlNldHVwS2V5c1JlcXVlc3QaHy5zeW5jdmF1bHQudjEuU2V0dXBLZXlzUmVzcG9uc2USTAoJR2V0TXlLZXlzEh4uc3luY3ZhdWx0LnYxLkdldE15S2V5c1JlcXVlc3QaHy5zeW5jdmF1bHQudjEuR2V0TXlLZXlzUmVzcG9uc2USYQoQQ2hhbmdlUGFzc3BocmFzZRIlLnN5bmN2YXVsdC52MS5DaGFuZ2VQYXNzcGhyYXNlUmVxdWVzdBomLnN5bmN2YXVsdC52MS5DaGFuZ2VQYXNzcGhyYXNlUmVzcG9uc2USVQoMR2V0UHVibGljS2V5EiEuc3luY3ZhdWx0LnYxLkdldFB1YmxpY0tleVJlcXVlc3QaIi5zeW5jdmF1bHQudjEuR2V0UHVibGljS2V5UmVzcG9uc2USUgoLQ3JlYXRlVmF1bHQSIC5zeW5jdmF1bHQudjEuQ3JlYXRlVmF1bHRSZXF1ZXN0GiEuc3luY3ZhdWx0LnYxLkNyZWF0ZVZhdWx0UmVzcG9uc2USYQoQUHV0TmFtZXNwYWNlS2V5cxIlLnN5bmN2YXVsdC52MS5QdXROYW1lc3BhY2VLZXlzUmVxdWVzdBomLnN5bmN2YXVsdC52MS5QdXROYW1lc3BhY2VLZXlzUmVzcG9uc2USXgoPR2V0TmFtZXNwYWNlS2V5EiQuc3luY3ZhdWx0LnYxLkdldE5hbWVzcGFjZUtleVJlcXVlc3QaJS5zeW5jdmF1bHQudjEuR2V0TmFtZXNwYWNlS2V5UmVzcG9uc2VCuQEKEGNvbS5zeW5jdmF1bHQudjFCCEtleVByb3RvUAFaSmdpdGh1Yi5jb20vc2hyZXlhc3BhY2hwb3Ivc3luY3ZhdWx0L3BrZy9wcm90by9nZW4vc3luY3ZhdWx0L3YxO3N5bmN2YXVsdHYxogIDU1hYqgIMU3luY3ZhdWx0LlYxygIMU3luY3ZhdWx0XFYx4gIYU3luY3ZhdWx0XFYxXEdQQk1ldGFkYXRh6gINU3luY3ZhdWx0OjpWMWIGcHJvdG8z", [file_syncvault_v1_files]);
+  fileDesc("ChZzeW5jdmF1bHQvdjEva2V5LnByb3RvEgxzeW5jdmF1bHQudjEikwEKEFNldHVwS2V5c1JlcXVlc3QSEgoKcHVibGljX2tleRgBIAEoDBIdChVlbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYAiABKAwSEAoIa2RmX3NhbHQYAyABKAwSEgoKa2RmX3BhcmFtcxgEIAEoCRImCh5yZWNvdmVyeV9lbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYBSABKAwiEwoRU2V0dXBLZXlzUmVzcG9uc2UiEgoQR2V0TXlLZXlzUmVxdWVzdCKUAQoRR2V0TXlLZXlzUmVzcG9uc2USEgoKcHVibGljX2tleRgBIAEoDBIdChVlbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYAiABKAwSEAoIa2RmX3NhbHQYAyABKAwSEgoKa2RmX3BhcmFtcxgEIAEoCRImCh5yZWNvdmVyeV9lbmNyeXB0ZWRfcHJpdmF0ZV9rZXkYBSABKAwiXgoXQ2hhbmdlUGFzc3BocmFzZVJlcXVlc3QSHQoVZW5jcnlwdGVkX3ByaXZhdGVfa2V5GAEgASgMEhAKCGtkZl9zYWx0GAIgASgMEhIKCmtkZl9wYXJhbXMYAyABKAkiGgoYQ2hhbmdlUGFzc3BocmFzZVJlc3BvbnNlIiQKE0dldFB1YmxpY0tleVJlcXVlc3QSDQoFZW1haWwYASABKAkiOwoUR2V0UHVibGljS2V5UmVzcG9uc2USDwoHdXNlcl9pZBgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgMIlAKEkNyZWF0ZVZhdWx0UmVxdWVzdBIMCgRuYW1lGAEgASgJEhMKC3dyYXBwZWRfa2V5GAIgASgMEhcKD2lkZW1wb3RlbmN5X2tleRgDIAEoCSJTChNDcmVhdGVWYXVsdFJlc3BvbnNlEhQKDG5hbWVzcGFjZV9pZBgBIAEoCRImCgZmb2xkZXIYAiABKAsyFi5zeW5jdmF1bHQudjEuRmlsZUluZm8iQwoMTmFtZXNwYWNlS2V5Eg8KB3VzZXJfaWQYASABKAkSEwoLd3JhcHBlZF9rZXkYAiABKAwSDQoFZXBvY2gYAyABKA0iWQoXUHV0TmFtZXNwYWNlS2V5c1JlcXVlc3QSFAoMbmFtZXNwYWNlX2lkGAEgASgJEigKBGtleXMYAiADKAsyGi5zeW5jdmF1bHQudjEuTmFtZXNwYWNlS2V5IhoKGFB1dE5hbWVzcGFjZUtleXNSZXNwb25zZSIuChZHZXROYW1lc3BhY2VLZXlSZXF1ZXN0EhQKDG5hbWVzcGFjZV9pZBgBIAEoCSJ+ChdHZXROYW1lc3BhY2VLZXlSZXNwb25zZRIRCgllbmNyeXB0ZWQYASABKAgSEwoLd3JhcHBlZF9rZXkYAiABKAwSEQoJa2V5X2Vwb2NoGAMgASgNEigKBGtleXMYBCADKAsyGi5zeW5jdmF1bHQudjEuTmFtZXNwYWNlS2V5Im4KGVJvdGF0ZU5hbWVzcGFjZUtleVJlcXVlc3QSFAoMbmFtZXNwYWNlX2lkGAEgASgJEhEKCW5ld19lcG9jaBgCIAEoDRIoCgRrZXlzGAMgAygLMhouc3luY3ZhdWx0LnYxLk5hbWVzcGFjZUtleSIcChpSb3RhdGVOYW1lc3BhY2VLZXlSZXNwb25zZSIvChdMaXN0VmF1bHRNZW1iZXJzUmVxdWVzdBIUCgxuYW1lc3BhY2VfaWQYASABKAkiQAoLVmF1bHRNZW1iZXISDwoHdXNlcl9pZBgBIAEoCRIMCgRyb2xlGAIgASgJEhIKCnB1YmxpY19rZXkYAyABKAwiWQoYTGlzdFZhdWx0TWVtYmVyc1Jlc3BvbnNlEhEKCWtleV9lcG9jaBgBIAEoDRIqCgdtZW1iZXJzGAIgAygLMhkuc3luY3ZhdWx0LnYxLlZhdWx0TWVtYmVyMsUGCgpLZXlTZXJ2aWNlEkwKCVNldHVwS2V5cxIeLnN5bmN2YXVsdC52MS5TZXR1cEtleXNSZXF1ZXN0Gh8uc3luY3ZhdWx0LnYxLlNldHVwS2V5c1Jlc3BvbnNlEkwKCUdldE15S2V5cxIeLnN5bmN2YXVsdC52MS5HZXRNeUtleXNSZXF1ZXN0Gh8uc3luY3ZhdWx0LnYxLkdldE15S2V5c1Jlc3BvbnNlEmEKEENoYW5nZVBhc3NwaHJhc2USJS5zeW5jdmF1bHQudjEuQ2hhbmdlUGFzc3BocmFzZVJlcXVlc3QaJi5zeW5jdmF1bHQudjEuQ2hhbmdlUGFzc3BocmFzZVJlc3BvbnNlElUKDEdldFB1YmxpY0tleRIhLnN5bmN2YXVsdC52MS5HZXRQdWJsaWNLZXlSZXF1ZXN0GiIuc3luY3ZhdWx0LnYxLkdldFB1YmxpY0tleVJlc3BvbnNlElIKC0NyZWF0ZVZhdWx0EiAuc3luY3ZhdWx0LnYxLkNyZWF0ZVZhdWx0UmVxdWVzdBohLnN5bmN2YXVsdC52MS5DcmVhdGVWYXVsdFJlc3BvbnNlEmEKEFB1dE5hbWVzcGFjZUtleXMSJS5zeW5jdmF1bHQudjEuUHV0TmFtZXNwYWNlS2V5c1JlcXVlc3QaJi5zeW5jdmF1bHQudjEuUHV0TmFtZXNwYWNlS2V5c1Jlc3BvbnNlEl4KD0dldE5hbWVzcGFjZUtleRIkLnN5bmN2YXVsdC52MS5HZXROYW1lc3BhY2VLZXlSZXF1ZXN0GiUuc3luY3ZhdWx0LnYxLkdldE5hbWVzcGFjZUtleVJlc3BvbnNlEmcKElJvdGF0ZU5hbWVzcGFjZUtleRInLnN5bmN2YXVsdC52MS5Sb3RhdGVOYW1lc3BhY2VLZXlSZXF1ZXN0Giguc3luY3ZhdWx0LnYxLlJvdGF0ZU5hbWVzcGFjZUtleVJlc3BvbnNlEmEKEExpc3RWYXVsdE1lbWJlcnMSJS5zeW5jdmF1bHQudjEuTGlzdFZhdWx0TWVtYmVyc1JlcXVlc3QaJi5zeW5jdmF1bHQudjEuTGlzdFZhdWx0TWVtYmVyc1Jlc3BvbnNlQrkBChBjb20uc3luY3ZhdWx0LnYxQghLZXlQcm90b1ABWkpnaXRodWIuY29tL3NocmV5YXNwYWNocG9yL3N5bmN2YXVsdC9wa2cvcHJvdG8vZ2VuL3N5bmN2YXVsdC92MTtzeW5jdmF1bHR2MaICA1NYWKoCDFN5bmN2YXVsdC5WMcoCDFN5bmN2YXVsdFxWMeICGFN5bmN2YXVsdFxWMVxHUEJNZXRhZGF0YeoCDVN5bmN2YXVsdDo6VjFiBnByb3RvMw", [file_syncvault_v1_files]);
 
 /**
  * @generated from message syncvault.v1.SetupKeysRequest
@@ -261,6 +261,8 @@ export const CreateVaultResponseSchema: GenMessage<CreateVaultResponse> = /*@__P
  */
 export type NamespaceKey = Message<"syncvault.v1.NamespaceKey"> & {
   /**
+   * Empty in GetNamespaceKeyResponse (the caller's own).
+   *
    * @generated from field: string user_id = 1;
    */
   userId: string;
@@ -269,6 +271,13 @@ export type NamespaceKey = Message<"syncvault.v1.NamespaceKey"> & {
    * @generated from field: bytes wrapped_key = 2;
    */
   wrappedKey: Uint8Array;
+
+  /**
+   * The key generation, from 1; PutNamespaceKeys accepts epochs up to the vault's current one.
+   *
+   * @generated from field: uint32 epoch = 3;
+   */
+  epoch: number;
 };
 
 /**
@@ -340,11 +349,25 @@ export type GetNamespaceKeyResponse = Message<"syncvault.v1.GetNamespaceKeyRespo
   encrypted: boolean;
 
   /**
-   * The vault key sealed to the caller's public key; empty when not encrypted.
+   * The current vault key sealed to the caller's public key; empty when not encrypted.
    *
    * @generated from field: bytes wrapped_key = 2;
    */
   wrappedKey: Uint8Array;
+
+  /**
+   * The vault's current key epoch (0 when not encrypted).
+   *
+   * @generated from field: uint32 key_epoch = 3;
+   */
+  keyEpoch: number;
+
+  /**
+   * Every epoch's key the caller holds, oldest first, so older content stays readable.
+   *
+   * @generated from field: repeated syncvault.v1.NamespaceKey keys = 4;
+   */
+  keys: NamespaceKey[];
 };
 
 /**
@@ -353,6 +376,118 @@ export type GetNamespaceKeyResponse = Message<"syncvault.v1.GetNamespaceKeyRespo
  */
 export const GetNamespaceKeyResponseSchema: GenMessage<GetNamespaceKeyResponse> = /*@__PURE__*/
   messageDesc(file_syncvault_v1_key, 14);
+
+/**
+ * @generated from message syncvault.v1.RotateNamespaceKeyRequest
+ */
+export type RotateNamespaceKeyRequest = Message<"syncvault.v1.RotateNamespaceKeyRequest"> & {
+  /**
+   * @generated from field: string namespace_id = 1;
+   */
+  namespaceId: string;
+
+  /**
+   * Must be the current epoch plus one; FAILED_PRECONDITION (STALE_KEY_EPOCH) when someone else rotated first.
+   *
+   * @generated from field: uint32 new_epoch = 2;
+   */
+  newEpoch: number;
+
+  /**
+   * The new key sealed to every current member, and only to them; FAILED_PRECONDITION when one is missing.
+   *
+   * @generated from field: repeated syncvault.v1.NamespaceKey keys = 3;
+   */
+  keys: NamespaceKey[];
+};
+
+/**
+ * Describes the message syncvault.v1.RotateNamespaceKeyRequest.
+ * Use `create(RotateNamespaceKeyRequestSchema)` to create a new message.
+ */
+export const RotateNamespaceKeyRequestSchema: GenMessage<RotateNamespaceKeyRequest> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_key, 15);
+
+/**
+ * @generated from message syncvault.v1.RotateNamespaceKeyResponse
+ */
+export type RotateNamespaceKeyResponse = Message<"syncvault.v1.RotateNamespaceKeyResponse"> & {
+};
+
+/**
+ * Describes the message syncvault.v1.RotateNamespaceKeyResponse.
+ * Use `create(RotateNamespaceKeyResponseSchema)` to create a new message.
+ */
+export const RotateNamespaceKeyResponseSchema: GenMessage<RotateNamespaceKeyResponse> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_key, 16);
+
+/**
+ * @generated from message syncvault.v1.ListVaultMembersRequest
+ */
+export type ListVaultMembersRequest = Message<"syncvault.v1.ListVaultMembersRequest"> & {
+  /**
+   * @generated from field: string namespace_id = 1;
+   */
+  namespaceId: string;
+};
+
+/**
+ * Describes the message syncvault.v1.ListVaultMembersRequest.
+ * Use `create(ListVaultMembersRequestSchema)` to create a new message.
+ */
+export const ListVaultMembersRequestSchema: GenMessage<ListVaultMembersRequest> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_key, 17);
+
+/**
+ * @generated from message syncvault.v1.VaultMember
+ */
+export type VaultMember = Message<"syncvault.v1.VaultMember"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string role = 2;
+   */
+  role: string;
+
+  /**
+   * Empty when the member has not set up encryption (cannot happen for a vault member).
+   *
+   * @generated from field: bytes public_key = 3;
+   */
+  publicKey: Uint8Array;
+};
+
+/**
+ * Describes the message syncvault.v1.VaultMember.
+ * Use `create(VaultMemberSchema)` to create a new message.
+ */
+export const VaultMemberSchema: GenMessage<VaultMember> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_key, 18);
+
+/**
+ * @generated from message syncvault.v1.ListVaultMembersResponse
+ */
+export type ListVaultMembersResponse = Message<"syncvault.v1.ListVaultMembersResponse"> & {
+  /**
+   * @generated from field: uint32 key_epoch = 1;
+   */
+  keyEpoch: number;
+
+  /**
+   * @generated from field: repeated syncvault.v1.VaultMember members = 2;
+   */
+  members: VaultMember[];
+};
+
+/**
+ * Describes the message syncvault.v1.ListVaultMembersResponse.
+ * Use `create(ListVaultMembersResponseSchema)` to create a new message.
+ */
+export const ListVaultMembersResponseSchema: GenMessage<ListVaultMembersResponse> = /*@__PURE__*/
+  messageDesc(file_syncvault_v1_key, 19);
 
 /**
  * KeyService stores the key material for end-to-end encrypted vaults (ADR 0010). The server holds public keys
@@ -432,6 +567,26 @@ export const KeyService: GenService<{
     methodKind: "unary";
     input: typeof GetNamespaceKeyRequestSchema;
     output: typeof GetNamespaceKeyResponseSchema;
+  },
+  /**
+   * Owner or editor. Starts key epoch current+1 with a new key sealed to every current member (ADR 0012).
+   *
+   * @generated from rpc syncvault.v1.KeyService.RotateNamespaceKey
+   */
+  rotateNamespaceKey: {
+    methodKind: "unary";
+    input: typeof RotateNamespaceKeyRequestSchema;
+    output: typeof RotateNamespaceKeyResponseSchema;
+  },
+  /**
+   * Members only. Every member's role and public key, to seal a rotated key to.
+   *
+   * @generated from rpc syncvault.v1.KeyService.ListVaultMembers
+   */
+  listVaultMembers: {
+    methodKind: "unary";
+    input: typeof ListVaultMembersRequestSchema;
+    output: typeof ListVaultMembersResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_syncvault_v1_key, 0);

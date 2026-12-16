@@ -50,6 +50,12 @@ const (
 	// KeyServiceGetNamespaceKeyProcedure is the fully-qualified name of the KeyService's
 	// GetNamespaceKey RPC.
 	KeyServiceGetNamespaceKeyProcedure = "/syncvault.v1.KeyService/GetNamespaceKey"
+	// KeyServiceRotateNamespaceKeyProcedure is the fully-qualified name of the KeyService's
+	// RotateNamespaceKey RPC.
+	KeyServiceRotateNamespaceKeyProcedure = "/syncvault.v1.KeyService/RotateNamespaceKey"
+	// KeyServiceListVaultMembersProcedure is the fully-qualified name of the KeyService's
+	// ListVaultMembers RPC.
+	KeyServiceListVaultMembersProcedure = "/syncvault.v1.KeyService/ListVaultMembers"
 )
 
 // KeyServiceClient is a client for the syncvault.v1.KeyService service.
@@ -68,6 +74,10 @@ type KeyServiceClient interface {
 	PutNamespaceKeys(context.Context, *connect.Request[v1.PutNamespaceKeysRequest]) (*connect.Response[v1.PutNamespaceKeysResponse], error)
 	// Members only. Works for any namespace the caller belongs to: `encrypted` is false for plain ones.
 	GetNamespaceKey(context.Context, *connect.Request[v1.GetNamespaceKeyRequest]) (*connect.Response[v1.GetNamespaceKeyResponse], error)
+	// Owner or editor. Starts key epoch current+1 with a new key sealed to every current member (ADR 0012).
+	RotateNamespaceKey(context.Context, *connect.Request[v1.RotateNamespaceKeyRequest]) (*connect.Response[v1.RotateNamespaceKeyResponse], error)
+	// Members only. Every member's role and public key, to seal a rotated key to.
+	ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error)
 }
 
 // NewKeyServiceClient constructs a client for the syncvault.v1.KeyService service. By default, it
@@ -123,18 +133,32 @@ func NewKeyServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(keyServiceMethods.ByName("GetNamespaceKey")),
 			connect.WithClientOptions(opts...),
 		),
+		rotateNamespaceKey: connect.NewClient[v1.RotateNamespaceKeyRequest, v1.RotateNamespaceKeyResponse](
+			httpClient,
+			baseURL+KeyServiceRotateNamespaceKeyProcedure,
+			connect.WithSchema(keyServiceMethods.ByName("RotateNamespaceKey")),
+			connect.WithClientOptions(opts...),
+		),
+		listVaultMembers: connect.NewClient[v1.ListVaultMembersRequest, v1.ListVaultMembersResponse](
+			httpClient,
+			baseURL+KeyServiceListVaultMembersProcedure,
+			connect.WithSchema(keyServiceMethods.ByName("ListVaultMembers")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // keyServiceClient implements KeyServiceClient.
 type keyServiceClient struct {
-	setupKeys        *connect.Client[v1.SetupKeysRequest, v1.SetupKeysResponse]
-	getMyKeys        *connect.Client[v1.GetMyKeysRequest, v1.GetMyKeysResponse]
-	changePassphrase *connect.Client[v1.ChangePassphraseRequest, v1.ChangePassphraseResponse]
-	getPublicKey     *connect.Client[v1.GetPublicKeyRequest, v1.GetPublicKeyResponse]
-	createVault      *connect.Client[v1.CreateVaultRequest, v1.CreateVaultResponse]
-	putNamespaceKeys *connect.Client[v1.PutNamespaceKeysRequest, v1.PutNamespaceKeysResponse]
-	getNamespaceKey  *connect.Client[v1.GetNamespaceKeyRequest, v1.GetNamespaceKeyResponse]
+	setupKeys          *connect.Client[v1.SetupKeysRequest, v1.SetupKeysResponse]
+	getMyKeys          *connect.Client[v1.GetMyKeysRequest, v1.GetMyKeysResponse]
+	changePassphrase   *connect.Client[v1.ChangePassphraseRequest, v1.ChangePassphraseResponse]
+	getPublicKey       *connect.Client[v1.GetPublicKeyRequest, v1.GetPublicKeyResponse]
+	createVault        *connect.Client[v1.CreateVaultRequest, v1.CreateVaultResponse]
+	putNamespaceKeys   *connect.Client[v1.PutNamespaceKeysRequest, v1.PutNamespaceKeysResponse]
+	getNamespaceKey    *connect.Client[v1.GetNamespaceKeyRequest, v1.GetNamespaceKeyResponse]
+	rotateNamespaceKey *connect.Client[v1.RotateNamespaceKeyRequest, v1.RotateNamespaceKeyResponse]
+	listVaultMembers   *connect.Client[v1.ListVaultMembersRequest, v1.ListVaultMembersResponse]
 }
 
 // SetupKeys calls syncvault.v1.KeyService.SetupKeys.
@@ -172,6 +196,16 @@ func (c *keyServiceClient) GetNamespaceKey(ctx context.Context, req *connect.Req
 	return c.getNamespaceKey.CallUnary(ctx, req)
 }
 
+// RotateNamespaceKey calls syncvault.v1.KeyService.RotateNamespaceKey.
+func (c *keyServiceClient) RotateNamespaceKey(ctx context.Context, req *connect.Request[v1.RotateNamespaceKeyRequest]) (*connect.Response[v1.RotateNamespaceKeyResponse], error) {
+	return c.rotateNamespaceKey.CallUnary(ctx, req)
+}
+
+// ListVaultMembers calls syncvault.v1.KeyService.ListVaultMembers.
+func (c *keyServiceClient) ListVaultMembers(ctx context.Context, req *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
+	return c.listVaultMembers.CallUnary(ctx, req)
+}
+
 // KeyServiceHandler is an implementation of the syncvault.v1.KeyService service.
 type KeyServiceHandler interface {
 	// Stores the caller's key pair once; AlreadyExists afterwards.
@@ -188,6 +222,10 @@ type KeyServiceHandler interface {
 	PutNamespaceKeys(context.Context, *connect.Request[v1.PutNamespaceKeysRequest]) (*connect.Response[v1.PutNamespaceKeysResponse], error)
 	// Members only. Works for any namespace the caller belongs to: `encrypted` is false for plain ones.
 	GetNamespaceKey(context.Context, *connect.Request[v1.GetNamespaceKeyRequest]) (*connect.Response[v1.GetNamespaceKeyResponse], error)
+	// Owner or editor. Starts key epoch current+1 with a new key sealed to every current member (ADR 0012).
+	RotateNamespaceKey(context.Context, *connect.Request[v1.RotateNamespaceKeyRequest]) (*connect.Response[v1.RotateNamespaceKeyResponse], error)
+	// Members only. Every member's role and public key, to seal a rotated key to.
+	ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error)
 }
 
 // NewKeyServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -239,6 +277,18 @@ func NewKeyServiceHandler(svc KeyServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(keyServiceMethods.ByName("GetNamespaceKey")),
 		connect.WithHandlerOptions(opts...),
 	)
+	keyServiceRotateNamespaceKeyHandler := connect.NewUnaryHandler(
+		KeyServiceRotateNamespaceKeyProcedure,
+		svc.RotateNamespaceKey,
+		connect.WithSchema(keyServiceMethods.ByName("RotateNamespaceKey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	keyServiceListVaultMembersHandler := connect.NewUnaryHandler(
+		KeyServiceListVaultMembersProcedure,
+		svc.ListVaultMembers,
+		connect.WithSchema(keyServiceMethods.ByName("ListVaultMembers")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/syncvault.v1.KeyService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case KeyServiceSetupKeysProcedure:
@@ -255,6 +305,10 @@ func NewKeyServiceHandler(svc KeyServiceHandler, opts ...connect.HandlerOption) 
 			keyServicePutNamespaceKeysHandler.ServeHTTP(w, r)
 		case KeyServiceGetNamespaceKeyProcedure:
 			keyServiceGetNamespaceKeyHandler.ServeHTTP(w, r)
+		case KeyServiceRotateNamespaceKeyProcedure:
+			keyServiceRotateNamespaceKeyHandler.ServeHTTP(w, r)
+		case KeyServiceListVaultMembersProcedure:
+			keyServiceListVaultMembersHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -290,4 +344,12 @@ func (UnimplementedKeyServiceHandler) PutNamespaceKeys(context.Context, *connect
 
 func (UnimplementedKeyServiceHandler) GetNamespaceKey(context.Context, *connect.Request[v1.GetNamespaceKeyRequest]) (*connect.Response[v1.GetNamespaceKeyResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.KeyService.GetNamespaceKey is not implemented"))
+}
+
+func (UnimplementedKeyServiceHandler) RotateNamespaceKey(context.Context, *connect.Request[v1.RotateNamespaceKeyRequest]) (*connect.Response[v1.RotateNamespaceKeyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.KeyService.RotateNamespaceKey is not implemented"))
+}
+
+func (UnimplementedKeyServiceHandler) ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.KeyService.ListVaultMembers is not implemented"))
 }
