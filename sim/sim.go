@@ -105,7 +105,7 @@ func Run(ctx context.Context, seed uint64) (Result, error) {
 		keys = rand.New(rand.NewPCG(seed, 0x7a17)) //nolint:gosec // seeded on purpose: runs must replay
 		var vk crypto.Key
 		for i := range vk {
-			vk[i] = byte(keys.Uint32())
+			vk[i] = byte(keys.Uint32()) //nolint:gosec // truncation to a byte is intended
 		}
 		w.vault = &vk
 		w.srv.SetVault(vk)
@@ -163,7 +163,7 @@ type rngReader struct{ r *rand.Rand }
 
 func (r rngReader) Read(p []byte) (int, error) {
 	for i := range p {
-		p[i] = byte(r.r.Uint32())
+		p[i] = byte(r.r.Uint32()) //nolint:gosec // truncation to a byte is intended
 	}
 	return len(p), nil
 }

@@ -135,10 +135,10 @@ func vaultDownload(t *testing.T, tok string, key crypto.Key, ns, fileID string) 
 }
 
 func canaryData(seed uint64, n int) []byte {
-	r := rand.New(rand.NewPCG(seed, 1))
+	r := rand.New(rand.NewPCG(seed, 1)) //nolint:gosec // reproducible test data, not a secret
 	b := make([]byte, n)
 	for i := range b {
-		b[i] = byte(r.Uint32())
+		b[i] = byte(r.Uint32()) //nolint:gosec // truncation to a byte is intended
 	}
 	return append([]byte(canary), b...)
 }
