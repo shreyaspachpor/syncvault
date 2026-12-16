@@ -194,7 +194,6 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Known gaps**
 
-- The bandwidth limit is saved from the tray but not applied to transfers yet.
 - Viewer-role read-only folders arrive with sharing (CP8); the full conflict rules table and move detection in CP7.
 - The tray was exercised on Windows only; Linux and macOS are compile- and CI-checked, not looked at.
 - Playwright's first run after `make dev` can time out on cold Vite/wasm builds (5 failures, all passing on the rerun).
@@ -308,7 +307,6 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Known gaps**
 
-- Orphan cleanup lists the whole bucket and the scrubber samples with `ORDER BY random()`; both are fine at this scale, not at tens of millions of chunks.
 - The mark-and-sweep does not recompute `users.used_bytes`; only GC deletions adjust it.
 - Rate and latency metrics cover unary RPCs; `WatchChanges` is counted as an open-stream gauge only, and plain HTTP routes (public links) have no latency histogram.
 - The k6 run is on a laptop with the database, store and server all local; it says nothing about a 2 vCPU VM.
@@ -379,7 +377,6 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Chunk GC and the scrubber (CP9) must skip encrypted namespaces: the server cannot verify a keyed hash.
 - Desktop shares vaults by CLI only; no desktop UI for unlock beyond the CLI.
 - No key fingerprints to check a recipient's public key; no encrypted names.
-- Web downloads of vault files are held in memory.
 - Passkeys and vaults in Safari are untested.
 
 **Benchmarks:** none new. A vault chunk costs 40 bytes over its size; Argon2id unlock takes about a second in the browser.
@@ -409,3 +406,25 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - A locked desktop cannot rotate; its uploads to a vault that owes a rotation stay queued until it is unlocked or another member's client rotates. If every owner and editor is gone or locked, uploads are blocked until someone unlocks.
 - Old versions and trash keep their old-epoch chunks; they are unreadable to anyone who lacks that epoch's key, but removed members still hold it.
 - Desktop and web pick up a rotation lazily (on a refused upload or an unreadable chunk), not by a live notification.
+
+## Known gaps closed (2026-12-16)
+
+**Built**
+
+- Desktop bandwidth limit (CP6 gap). `client/internal/throttle` is a small token-bucket limiter (stdlib only). `api.Client` holds one limiter per direction; `Namespace()` copies share them, so the root engine and every mount use one limit. The chunk PUT body and the GET response body are wrapped in 16 KiB reads, so concurrent transfers interleave. The tray (`SetBandwidth`) calls `Client.SetBandwidth` and the daemon applies the saved value at start; changes take effect at once, also mid-transfer. 0 is unlimited. The PUT keeps `ContentLength` and `GetBody` so the transport can still replay it.
+- Streaming vault downloads (CP11 gap). Vault files of 64 MiB or more are decrypted chunk by chunk (4 in flight, written in order) into a file chosen with `showSaveFilePicker`; a failure aborts the writable so no partial file remains. Without the API, a vault file is built in memory as before up to 1 GiB; larger ones are refused with a message pointing to the desktop client or a Chromium browser. Non-vault downloads and vault files under 64 MiB are unchanged. Code: `web/src/upload/ordered.ts`, `download.ts`.
+- Paged GC (CP9 gap), migration `00040_gc_cursors`. Orphan cleanup lists the bucket with `Blob.ListPage` (S3 `StartAfter`), checks each page's keys in one `StoredChunkKeys` query and saves the last key in `gc_cursors`; a run stops after `GC_ORPHAN_PAGES` pages (default 1000 of 500 keys) and the next run resumes, wrapping at the end of the bucket. The scrubber reads `ScrubBatch` (`(namespace_id, hash) > cursor ORDER BY namespace_id, hash LIMIT n`, an index walk) from a saved cursor, wrapping at the end of the table.
+- Tests: limiter unit tests with a fake clock (throughput, live change to and from unlimited, shared across goroutines); a `PutBlob` replay test; `TestTwoDevices` subtest where a 1 MiB file takes at least 3.5 s at 256 KiB/s and is fast again after the limit is lifted (real server); `node:test` for the download pipeline (order, concurrency bound, abort on failure; `npm run test:stream`, in CI); a Playwright test of a 9 MiB multi-chunk vault file streamed byte-identical; `TestOrphanCleanupPagesAcrossRuns` (page size 3, one page per run, resumes until the pass ends) and `TestScrubWalksTableAcrossRuns`.
+
+**Decisions for your review**
+
+- The limit is per direction (upload and download each get the full KiB/s), not a combined cap, and it applies to chunk bytes only, not API calls.
+- Cursors live in a Postgres table, not Valkey: they must survive a cache flush, and GC already holds a Postgres advisory lock.
+- The scrubber is now deterministic (a full pass in key order across runs) rather than random; a pass over N chunks takes N / `SCRUB_SAMPLE` runs. The ordering skips rows of encrypted namespaces by filtering, so a table that is mostly encrypted scans more per batch.
+- 64 MiB streaming threshold and 1 GiB in-memory cap are constants in `download.ts`.
+
+**Known gaps**
+
+- The save picker itself is not automated: the Playwright test stands in a recording handle, so the real native picker and a real disk write are untested. Streaming is Chromium-only (Safari and Firefox fall back to memory with the 1 GiB cap).
+- Bandwidth throttling does not cover the API calls or the vault CLI's own client.
+- A chunk deleted between two orphan pages is simply not seen; an object uploaded during a pass may be missed until the next pass.
