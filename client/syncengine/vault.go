@@ -57,9 +57,6 @@ func (v *Vault) refresh(ctx context.Context) (bool, error) {
 	return changed, nil
 }
 
-// cur is the epoch and key new chunks are encrypted under.
-func (s VaultKeyset) cur() (uint32, crypto.Key) { return s.Epoch, s.Keys[s.Epoch] }
-
 // hasID reports whether data is the chunk with ID want under any epoch's key.
 func (e *Engine) hasID(data []byte, want hashing.Hash) bool {
 	v := e.cfg.Vault

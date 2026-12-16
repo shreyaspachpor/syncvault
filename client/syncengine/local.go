@@ -184,6 +184,10 @@ func (e *Engine) hashFile(name string) ([]chunkInfo, hashing.Hash, error) {
 	return e.hashFileAt(name, epoch)
 }
 
+func isStale(err error) bool {
+	return apierr.Reason(err) == v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH
+}
+
 // epochOf is the vault key epoch a file's chunks were encrypted under; 0 outside a vault.
 func (e *Engine) epochOf(chunks []chunkInfo) uint32 {
 	if len(chunks) > 0 {
@@ -274,10 +278,12 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 
 	var sid string
 	var missing []*v1.ChunkUpload
+	resumed := false
 	replay := false // committed before, reply lost: changes since then may already have passed our cursor
 	if u, ok, _ := e.db.GetUpload(p); ok && u.Size == size && u.MtimeNs == mtime {
 		if s, err := e.api.GetUploadSession(ctx, u.SessionID); err == nil && (s.GetStatus() == "open" || s.GetStatus() == "committed") {
 			sid, missing, replay = u.SessionID, s.GetMissing(), s.GetStatus() == "committed"
+			resumed = true
 			e.log.Debug("resuming upload", "path", p, "missing", len(missing))
 		}
 	}
@@ -310,7 +316,9 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 		return err
 	}
 	res, err := e.api.CommitUpload(ctx, sid)
-	if e.vaultMoved(ctx, err, e.epochOf(chunks)) { // rotated while this session was open
+	// Rotated while this session was open. A resumed session may predate a rotation we already know about, so
+	// redo it either way; the saved session is gone by then, so this cannot loop.
+	if moved := e.vaultMoved(ctx, err, e.epochOf(chunks)); moved || (resumed && isStale(err)) {
 		_ = e.db.DeleteUpload(p)
 		return e.upload(ctx, p, st, ent, known)
 	}
