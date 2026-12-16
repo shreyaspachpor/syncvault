@@ -27,6 +27,11 @@ const RoleInterval = time.Minute
 // the user renames or moves it.
 const mountMarker = ".syncvault/mount"
 
+// vaultMarker, inside an encrypted vault's folder, keeps the root engine from ever uploading what is in it: the
+// files there are decrypted plaintext, and the root namespace is not encrypted. It stays after the user loses
+// the vault (or while it is locked), so leftover edits stay local instead of leaking to the server.
+const vaultMarker = ".syncvault/vault"
+
 // readOnlyFS is the disk of a view-only shared folder: files are read-only, so the engine makes a file
 // writable before replacing or removing it (Windows refuses both on a read-only file).
 type readOnlyFS struct{ FS }
@@ -70,6 +75,26 @@ func (e *Engine) mountUnder(p string) bool {
 		return false
 	}
 	return slices.ContainsFunc(ms, func(m localdb.Mount) bool { return strings.HasPrefix(p, m.Path+"/") })
+}
+
+// hasVaultMarker reports whether folder p holds vaultMarker (root engine only).
+func (e *Engine) hasVaultMarker(p string) bool {
+	if e.cfg.Namespace != "" {
+		return false
+	}
+	_, err := e.fs.Stat(e.abs(join(p, vaultMarker)))
+	return err == nil
+}
+
+// underVault reports whether a folder above p holds vaultMarker: p is plaintext from a vault, never uploaded by
+// the root engine.
+func (e *Engine) underVault(p string) bool {
+	for q := path.Dir(p); q != "." && q != "/" && q != ""; q = path.Dir(q) {
+		if e.hasVaultMarker(q) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) isMount(fileID string) bool {
@@ -186,9 +211,11 @@ type Syncer struct {
 	root   *Engine
 	events chan Event
 
-	mu    sync.Mutex
-	kids  map[string]*mountEngine // by namespace
-	roles map[string]string
+	mu     sync.Mutex
+	kids   map[string]*mountEngine // by namespace
+	roles  map[string]string
+	enc    map[string]bool   // namespaces that are encrypted vaults
+	failed map[string]string // namespace -> why its engine is not running (a locked vault, say), for Status
 }
 
 type mountEngine struct {
@@ -211,13 +238,13 @@ func NewSyncer(cfg Config, deps Deps) (*Syncer, error) {
 	if !ok {
 		return nil, errors.New("syncengine: the API cannot address shared folders")
 	}
-	cfg.Namespace, cfg.ReadOnly = "", false
+	cfg.Namespace, cfg.ReadOnly, cfg.Vault = "", false, nil
 	root, err := New(cfg, deps)
 	if err != nil {
 		return nil, err
 	}
 	return &Syncer{cfg: cfg, deps: deps, api: sa, root: root, events: make(chan Event, 64),
-		kids: map[string]*mountEngine{}, roles: map[string]string{}}, nil
+		kids: map[string]*mountEngine{}, roles: map[string]string{}, enc: map[string]bool{}, failed: map[string]string{}}, nil
 }
 
 // Root is the engine for the user's own namespace.
@@ -271,8 +298,10 @@ func (s *Syncer) reconcile(ctx context.Context, refreshRoles bool) {
 			s.root.log.Warn("shared folders: listing roles", "err", err)
 		} else {
 			s.roles = map[string]string{}
+			s.enc = map[string]bool{}
 			for _, f := range list {
 				s.roles[f.GetNamespaceId()] = f.GetRole()
+				s.enc[f.GetNamespaceId()] = f.GetEncrypted()
 			}
 		}
 	}
@@ -292,13 +321,37 @@ func (s *Syncer) reconcile(ctx context.Context, refreshRoles bool) {
 			s.detach(ns, k.path)
 		}
 	}
+	for ns := range s.failed {
+		if _, ok := want[ns]; !ok {
+			delete(s.failed, ns)
+		}
+	}
+	// Shares lost while their engine was not running (the client was off, or a vault was locked) still have
+	// files on disk from before: clean them up the same way.
+	if des, err := os.ReadDir(filepath.Join(s.cfg.StateDir, "shares")); err == nil {
+		for _, de := range des {
+			ns := de.Name()
+			if _, ok := want[ns]; ok {
+				continue
+			}
+			if _, ok := s.kids[ns]; ok {
+				continue
+			}
+			if p, err := os.ReadFile(filepath.Join(s.stateDir(ns), "path")); err == nil { //nolint:gosec // our state dir
+				s.detach(ns, string(p))
+			}
+		}
+	}
 	for ns, m := range want {
 		if _, ok := s.kids[ns]; ok {
 			continue
 		}
 		if err := s.start(ctx, m); err != nil {
+			s.failed[ns] = fmt.Sprintf("%s: %v", m.Path, err)
 			s.root.log.Warn("shared folder not started", "path", m.Path, "err", err)
+			continue
 		}
+		delete(s.failed, ns)
 	}
 }
 
@@ -311,6 +364,17 @@ func (s *Syncer) readOnly(ns string) bool {
 func (s *Syncer) stateDir(ns string) string { return filepath.Join(s.cfg.StateDir, "shares", ns) }
 
 func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
+	var vault *Vault
+	if s.enc[m.Namespace] {
+		if s.deps.Vaults == nil {
+			return errors.New("this is an encrypted vault and this client has no keys")
+		}
+		key, err := s.deps.Vaults.VaultKey(ctx, m.Namespace)
+		if err != nil {
+			return fmt.Errorf("vault is locked: %w", err)
+		}
+		vault = &Vault{Key: key, Namespace: m.Namespace}
+	}
 	fsys := s.root.fs
 	abs := s.root.abs(m.Path)
 	dir := s.stateDir(m.Namespace)
@@ -326,8 +390,16 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 	if err := writeFile(fsys, filepath.Join(abs, filepath.FromSlash(mountMarker)), m.Namespace); err != nil {
 		return err
 	}
+	if vault != nil {
+		if err := writeFile(fsys, filepath.Join(abs, filepath.FromSlash(vaultMarker)), m.Namespace); err != nil {
+			return err
+		}
+	}
 	ro := s.readOnly(m.Namespace)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "path"), []byte(m.Path), 0o600); err != nil { // for detach
 		return err
 	}
 	if was, _ := os.ReadFile(filepath.Join(dir, "mode")); string(was) != modeName(ro) { //nolint:gosec // our state dir
@@ -337,7 +409,7 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 		}
 	}
 	cfg := s.cfg
-	cfg.Root, cfg.StateDir, cfg.Namespace, cfg.ReadOnly = abs, dir, m.Namespace, ro
+	cfg.Root, cfg.StateDir, cfg.Namespace, cfg.ReadOnly, cfg.Vault = abs, dir, m.Namespace, ro, vault
 	e, err := New(cfg, Deps{API: s.api.Namespace(m.Namespace), FS: s.deps.FS, Clock: s.deps.Clock,
 		Logger: s.root.log.With(slog.String("share", m.Path))})
 	if err != nil {
@@ -381,7 +453,7 @@ func (s *Syncer) stopAll() {
 }
 
 // detach cleans up after a share the user no longer has: synced, unchanged files go; local edits stay and
-// are handed to the root engine, which syncs them into the user's own folder.
+// are handed to the root engine, which syncs them into the user's own folder. A vault's edits stay local only.
 func (s *Syncer) detach(ns, p string) {
 	fsys, abs, dir := s.root.fs, s.root.abs(p), s.stateDir(ns)
 	if db, err := localdb.Open(filepath.Join(dir, "state.db")); err == nil {
@@ -400,9 +472,15 @@ func (s *Syncer) detach(ns, p string) {
 			}
 		}
 	}
+	_ = os.RemoveAll(dir)
+	if s.root.hasVaultMarker(p) {
+		if des, _ := fsys.ReadDir(abs); len(des) > 1 { // more than .syncvault: local edits to plaintext
+			s.root.log.Warn("left encrypted vault; local edits kept on this computer only, not synced", "path", p)
+			return // the marker stays, so the root engine never uploads them
+		}
+	}
 	removeTree(fsys, filepath.Join(abs, ".syncvault"))
 	_ = fsys.Remove(abs)
-	_ = os.RemoveAll(dir)
 	s.root.NotifyLocal(p)
 	s.root.log.Info("left shared folder", "path", p)
 }
@@ -486,6 +564,9 @@ func (s *Syncer) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rank := map[string]int{"synced": 0, "syncing": 1, "offline": 2, "paused": 3, "error": 4}
+	for _, msg := range s.failed {
+		out.Errors = append(out.Errors, msg)
+	}
 	for _, k := range s.kids {
 		st := k.e.Status()
 		if rank[st.State] > rank[out.State] {

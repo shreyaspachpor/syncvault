@@ -2,7 +2,7 @@
 -- chunk objects were copied to the new namespace's keys beforehand (ADR 0008).
 
 -- name: GetNamespace :one
-SELECT n.kind, n.owner_id, u.display_name AS owner_display_name
+SELECT n.kind, n.owner_id, n.encrypted, u.display_name AS owner_display_name
 FROM namespaces n JOIN users u ON u.id = n.owner_id WHERE n.id = $1;
 
 -- name: CreateSharedNamespace :exec
@@ -117,7 +117,7 @@ RETURNING id;
 
 -- name: ListSharedWithMe :many
 -- Shared namespaces the user belongs to, owned ones included; mount_id is empty when the mount is gone or trashed.
-SELECT m.namespace_id, m.role, o.display_name AS owner_display_name,
+SELECT m.namespace_id, m.role, n.encrypted, o.display_name AS owner_display_name,
        COALESCE(f.id::text, '')::text AS mount_id, COALESCE(f.name, m.mount_name, '')::text AS mount_name
 FROM namespace_members m
 JOIN namespaces n ON n.id = m.namespace_id AND n.kind = 'shared'

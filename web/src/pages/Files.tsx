@@ -26,6 +26,8 @@ import { downloadFile } from '../upload/download'
 import ResumeUploads from '../upload/ResumeUploads'
 import UploadPanel from '../upload/UploadPanel'
 import { startUploads } from '../upload/uploads'
+import { useUnlocked } from '../crypto/useUnlocked'
+import { NewVaultDialog, UnlockDialog } from './Encryption'
 import LinkDialog from './LinkDialog'
 import ShareDialog from './ShareDialog'
 import VersionHistory from './VersionHistory'
@@ -33,6 +35,8 @@ import VersionHistory from './VersionHistory'
 type SortKey = 'name' | 'size' | 'modified'
 type Dialog =
   | { kind: 'new' }
+  | { kind: 'vault' }
+  | { kind: 'unlock' }
   | { kind: 'rename'; item: FileInfo }
   | { kind: 'move'; items: FileInfo[] }
   | { kind: 'delete'; items: FileInfo[] }
@@ -86,6 +90,8 @@ export default function Files() {
   const ns = mount?.namespaceId ?? q.data?.path.at(-1)?.namespaceId ?? ''
   const share = ns ? shares.find((s) => s.namespaceId === ns) : undefined
   const readOnly = share?.role === 'viewer'
+  const unlocked = useUnlocked()
+  const locked = !!share?.encrypted && !unlocked
   // Where uploads and new folders go: a share's root has no parent id, only its namespace.
   const parentId = mount ? '' : folderId
   const [view, setView] = useState(
@@ -295,10 +301,12 @@ export default function Files() {
             const f = e.target.files?.[0]
             const target = chosen[0]
             if (f && chosen.length === 1)
-              startUploads([f], parentId, {
-                fileId: target.id,
-                baseVersion: target.currentVersion,
-              })
+              startUploads(
+                [f],
+                parentId,
+                { fileId: target.id, baseVersion: target.currentVersion },
+                ns,
+              )
             e.target.value = ''
           }}
         />
@@ -308,6 +316,14 @@ export default function Files() {
             onClick={() => setDialog({ kind: 'new' })}
           >
             New folder
+          </button>
+        )}
+        {!ns && !folderId && (
+          <button
+            className={secondary}
+            onClick={() => setDialog({ kind: 'vault' })}
+          >
+            New vault
           </button>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -354,6 +370,27 @@ export default function Files() {
           className="mb-2 text-sm text-gray-600 dark:text-gray-400"
         >
           {notice}
+        </p>
+      )}
+      {share?.encrypted && (
+        <p
+          role="status"
+          className="mb-2 rounded-md border border-blue-200 bg-blue-50 p-2 text-sm dark:border-blue-900 dark:bg-blue-950"
+        >
+          🔒 End-to-end encrypted vault: file contents are encrypted on your
+          device and the server cannot read them. File names are not hidden.
+          {locked && (
+            <>
+              {' '}
+              It is locked.{' '}
+              <button
+                className={link}
+                onClick={() => setDialog({ kind: 'unlock' })}
+              >
+                Unlock to upload or download
+              </button>
+            </>
+          )}
         </p>
       )}
       <ResumeUploads />
@@ -431,7 +468,7 @@ export default function Files() {
                   )}
                   {mounted && (
                     <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-100">
-                      Shared
+                      {mounted.encrypted ? '🔒 Vault' : 'Shared'}
                       {mounted.role !== 'owner' && ` · ${mounted.role}`}
                     </span>
                   )}
@@ -468,14 +505,17 @@ export default function Files() {
                 Share
               </button>
             )}
-          {chosen.length === 1 && !readOnly && (
-            <button
-              className={secondary}
-              onClick={() => setDialog({ kind: 'link', item: chosen[0] })}
-            >
-              Get link
-            </button>
-          )}
+          {chosen.length === 1 &&
+            !readOnly &&
+            !share?.encrypted &&
+            !shares.some((s) => s.mountId === chosen[0].id && s.encrypted) && (
+              <button
+                className={secondary}
+                onClick={() => setDialog({ kind: 'link', item: chosen[0] })}
+              >
+                Get link
+              </button>
+            )}
           {chosen.length === 1 && !readOnly && (
             <button
               className={secondary}
@@ -542,6 +582,12 @@ export default function Files() {
         </div>
       )}
 
+      {dialog?.kind === 'vault' && (
+        <NewVaultDialog onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'unlock' && (
+        <UnlockDialog onClose={() => setDialog(null)} />
+      )}
       {(dialog?.kind === 'new' || dialog?.kind === 'rename') && (
         <NameDialog
           dialog={dialog}

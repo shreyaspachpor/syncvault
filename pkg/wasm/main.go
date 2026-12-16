@@ -52,6 +52,16 @@ func hash(ptr, n, out uint32) {
 	copy(bytesAt(out, hashing.Size), h[:])
 }
 
+// hash_keyed writes the 32-byte BLAKE3 hash of the n bytes at ptr, keyed with the 32 bytes at key, to out. Vault
+// chunk IDs and chunk nonces use it (ADR 0010).
+//
+//go:wasmexport hash_keyed
+func hashKeyed(key, ptr, n, out uint32) {
+	k := [hashing.Size]byte(bytesAt(key, hashing.Size))
+	h := hashing.Keyed(&k, bytesAt(ptr, n))
+	copy(bytesAt(out, hashing.Size), h[:])
+}
+
 // content_hash writes chunker.ContentHash of count raw 32-byte chunk hashes at ptr to out.
 //
 //go:wasmexport content_hash

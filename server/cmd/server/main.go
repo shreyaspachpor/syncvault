@@ -26,6 +26,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
 	"github.com/shreyaspachpor/syncvault/server/internal/gc"
 	"github.com/shreyaspachpor/syncvault/server/internal/httpapi"
+	"github.com/shreyaspachpor/syncvault/server/internal/keys"
 	"github.com/shreyaspachpor/syncvault/server/internal/links"
 	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 	"github.com/shreyaspachpor/syncvault/server/internal/realtime"
@@ -136,13 +137,14 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 		syncSvc.Heartbeat = cfg.WatchHeartbeat
 	}
 	syncPath, syncH := syncvaultv1connect.NewSyncServiceHandler(syncSvc, opts)
+	keyPath, keyH := syncvaultv1connect.NewKeyServiceHandler(keys.NewService(pool, vk, log), opts)
 	sharePath, shareH := syncvaultv1connect.NewShareServiceHandler(sharing.NewService(pool, blob, vk, log), opts)
 	linkPath, linkH := syncvaultv1connect.NewLinkServiceHandler(links.NewService(pool, log), opts)
 	acctPath, acctH := syncvaultv1connect.NewAccountServiceHandler(account.NewService(pool, authSvc, vk, log), opts)
 	public := links.NewPublic(pool, blob, vk, log, cfg.JWTSecret, strings.HasPrefix(cfg.WebOrigin, "https://"))
 	return httpapi.NewRouter(log, checks, map[string]http.Handler{
 		authPath: authH, devPath: devH, filePath: fileH, upPath: upH, syncPath: syncH,
-		sharePath: shareH, linkPath: linkH, acctPath: acctH,
+		sharePath: shareH, keyPath: keyH, linkPath: linkH, acctPath: acctH,
 		"/s/": public, // public link pages (plain HTTP, no auth)
 	}), nil
 }

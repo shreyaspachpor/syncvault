@@ -1,0 +1,201 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { PASSWORD, signUpWithPassword } from './helpers'
+
+// CP11: end-to-end encrypted vaults on the web: key setup, recovery, upload, download, sharing.
+const CANARY = 'E2E-VAULT-CANARY-9d41c7-top-secret-contents'
+const PASSPHRASE = 'a long vault passphrase'
+
+const row = (page: Page, name: string) =>
+  page.getByRole('row', { name, exact: true })
+
+async function setUpEncryption(page: Page) {
+  await page.goto('/settings')
+  const card = page.getByRole('region', { name: 'Encryption' })
+  await card.getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE)
+  await card.getByLabel('Repeat passphrase').fill(PASSPHRASE)
+  await card.getByRole('button', { name: 'Set up encryption' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save your recovery key' })
+  await expect(dialog.getByText(/cannot be recovered by anyone/)).toBeVisible()
+  const recovery = (await dialog.getByTestId('recovery-key').textContent())!
+  expect(recovery).toMatch(/^([A-Z2-7]{4}-){13}[A-Z2-7]{1,4}$/)
+  await expect(dialog.getByRole('button', { name: 'Done' })).toBeDisabled()
+  await dialog.getByLabel('I have saved my recovery key').check()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(card.getByText(/unlocked in this tab/)).toBeVisible()
+  return recovery
+}
+
+test('the browser produces the same chunk IDs, ciphertext and recovery keys as Go', async ({
+  page,
+}) => {
+  const v = JSON.parse(
+    readFileSync(
+      new URL('../../pkg/crypto/testdata/chunk.json', import.meta.url),
+      'utf8',
+    ),
+  )
+  await page.goto('/login')
+  const got = await page.evaluate(async (v) => {
+    const hex = (b: Uint8Array) =>
+      Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+    const unhex = (h: string) =>
+      Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16))
+    const chunk = await import('/src/crypto/chunk.ts')
+    const keys = await import('/src/crypto/keys.ts')
+    const key = unhex(v.key)
+    const plain = unhex(v.plaintext)
+    const id = await chunk.chunkId(key, plain)
+    const sealed = await chunk.sealChunk(
+      key,
+      new TextDecoder().decode(unhex(v.ad)),
+      plain,
+      id,
+    )
+    const opened = await chunk.openChunk(
+      key,
+      new TextDecoder().decode(unhex(v.ad)),
+      unhex(v.sealed),
+      v.id,
+    )
+    return {
+      id,
+      sealed: hex(sealed),
+      opened: hex(opened),
+      printed: await keys.formatRecoveryKey(unhex(v.recovery_key)),
+      parsed: hex(
+        (await keys.parseRecoveryKey(v.recovery_printed.toLowerCase())) ??
+          new Uint8Array(),
+      ),
+    }
+  }, v)
+  expect(got.id).toBe(v.id)
+  expect(got.sealed).toBe(v.sealed)
+  expect(got.opened).toBe(v.plaintext)
+  expect(got.printed).toBe(v.recovery_printed)
+  expect(got.parsed).toBe(v.recovery_key)
+})
+
+test('create a vault, upload and download encrypted, recover, and share it', async ({
+  browser,
+  page: owner,
+}) => {
+  await signUpWithPassword(owner)
+  const memberContext = await browser.newContext()
+  const member = await memberContext.newPage()
+  const memberEmail = await signUpWithPassword(member)
+
+  // Chunk PUTs must never carry the plaintext.
+  const puts: Buffer[] = []
+  owner.on('request', (r) => {
+    if (r.method() === 'PUT' && r.postDataBuffer())
+      puts.push(r.postDataBuffer()!)
+  })
+
+  // A vault needs keys first; the dialog says so plainly.
+  await owner.goto('/')
+  await owner.getByRole('button', { name: 'New vault' }).click()
+  await expect(owner.getByText('Encryption is not set up yet')).toBeVisible()
+  await owner.keyboard.press('Escape')
+
+  const recovery = await setUpEncryption(owner)
+  await setUpEncryption(member)
+
+  await owner.goto('/')
+  await owner.getByRole('button', { name: 'New vault' }).click()
+  await owner.getByLabel('Vault name').fill('Secrets')
+  await owner.getByRole('button', { name: 'Create vault' }).click()
+  await expect(row(owner, 'Secrets').getByText('🔒 Vault')).toBeVisible()
+  await row(owner, 'Secrets').getByRole('link', { name: 'Secrets' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
+
+  const body = `${CANARY}\n` + 'x'.repeat(300_000)
+  await owner.getByLabel('Upload files').setInputFiles({
+    name: 'plan.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(body),
+  })
+  await expect(row(owner, 'plan.txt')).toBeVisible({ timeout: 20_000 })
+  expect(puts.length).toBeGreaterThan(0)
+  for (const p of puts) expect(p.includes(CANARY)).toBe(false)
+
+  const download = async (page: Page, name: string) => {
+    await row(page, name).getByLabel(`Select ${name}`).check()
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download' }).click(),
+    ])
+    return readFileSync((await dl.path())!, 'utf8')
+  }
+  expect(await download(owner, 'plan.txt')).toBe(body)
+
+  // No public links for vault files.
+  await expect(owner.getByRole('button', { name: 'Get link' })).toBeHidden()
+
+  // Lock, then unlock again with the recovery key (and choose a new passphrase).
+  await owner.goto('/settings')
+  const card = owner.getByRole('region', { name: 'Encryption' })
+  await card.getByRole('button', { name: 'Lock now' }).click()
+  await card.getByLabel('Passphrase or recovery key').fill('not the passphrase')
+  await card.getByRole('button', { name: 'Unlock' }).click()
+  await expect(
+    card.getByText('Wrong passphrase or recovery key.'),
+  ).toBeVisible()
+  await card
+    .getByLabel('Passphrase or recovery key')
+    .fill(recovery.toLowerCase())
+  await card.getByRole('button', { name: 'Unlock' }).click()
+  await card.getByLabel('New passphrase').fill('another long passphrase')
+  await card.getByRole('button', { name: 'Change passphrase' }).click()
+  await expect(card.getByText(/Passphrase changed/)).toBeVisible()
+
+  // Share the vault: the key is sealed to the member in the owner's browser.
+  await owner.goto('/')
+  await row(owner, 'Secrets').getByLabel('Select Secrets').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = owner.getByRole('dialog')
+  await expect(dialog.getByText(/encrypted vault/)).toBeVisible()
+  await dialog.getByLabel('Email').fill(memberEmail)
+  await dialog.getByLabel('Role').selectOption('editor')
+  await dialog.getByRole('button', { name: 'Invite' }).click()
+  await expect(
+    dialog.getByRole('listitem', { name: memberEmail }),
+  ).toBeVisible()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+
+  await member.goto('/shared')
+  await member.getByRole('link', { name: 'Secrets' }).click()
+  await expect(row(member, 'plan.txt')).toBeVisible()
+  expect(await download(member, 'plan.txt')).toBe(body)
+
+  // The member (an editor) adds a file the owner can read.
+  await member.getByLabel('Upload files').setInputFiles({
+    name: 'reply.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('reply from the member'),
+  })
+  await expect(row(member, 'reply.txt')).toBeVisible({ timeout: 20_000 })
+  await owner.goto('/')
+  await row(owner, 'Secrets').getByRole('link', { name: 'Secrets' }).click()
+  expect(await download(owner, 'reply.txt')).toBe('reply from the member')
+
+  // Locked, the vault lists names but refuses to open files.
+  await owner.goto('/settings')
+  await owner.getByRole('button', { name: 'Lock now' }).click()
+  await owner.goto('/')
+  await row(owner, 'Secrets').getByRole('link', { name: 'Secrets' }).click()
+  await expect(owner.getByText('It is locked.')).toBeVisible()
+  await owner
+    .getByRole('button', { name: 'Unlock to upload or download' })
+    .click()
+  await owner
+    .getByRole('dialog')
+    .getByLabel('Passphrase or recovery key')
+    .fill('another long passphrase')
+  await owner
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Unlock' })
+    .click()
+  await expect(owner.getByText('It is locked.')).toBeHidden()
+  void PASSWORD
+})

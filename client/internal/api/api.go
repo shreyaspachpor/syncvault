@@ -32,6 +32,7 @@ type Client struct {
 	upload syncvaultv1connect.UploadServiceClient
 	sync   syncvaultv1connect.SyncServiceClient
 	share  syncvaultv1connect.ShareServiceClient
+	keys   syncvaultv1connect.KeyServiceClient
 }
 
 // Namespace returns a client whose namespace-level calls (the top folder, uploads, the change log and its
@@ -54,6 +55,7 @@ func New(baseURL string, tokens TokenSource) *Client {
 		upload: syncvaultv1connect.NewUploadServiceClient(hc, baseURL, opts...),
 		sync:   syncvaultv1connect.NewSyncServiceClient(hc, baseURL, opts...),
 		share:  syncvaultv1connect.NewShareServiceClient(hc, baseURL, opts...),
+		keys:   syncvaultv1connect.NewKeyServiceClient(hc, baseURL, opts...),
 	}
 }
 

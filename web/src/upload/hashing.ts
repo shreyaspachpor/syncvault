@@ -37,8 +37,17 @@ export async function decodeChunk(
 export async function chunkFile(
   file: Blob,
   onChunk: (c: ChunkInfo) => void,
+  vaultKey?: Uint8Array,
 ): Promise<string> {
-  return (await get()).chunkFile(file, onChunk)
+  return (await get()).chunkFile(file, onChunk, vaultKey)
+}
+
+/** BLAKE3 of data keyed with a vault key (a vault chunk's ID is this over its plaintext). */
+export async function keyedHash(
+  key: Uint8Array,
+  data: Uint8Array,
+): Promise<Uint8Array> {
+  return (await get()).keyedHash(key, data)
 }
 
 /** BLAKE3 hex of bytes, to verify downloaded chunks. */

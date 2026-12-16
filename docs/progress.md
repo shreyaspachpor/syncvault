@@ -348,3 +348,39 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Prometheus scrapes `server:8080/metrics`, which CP9 adds; the dashboard is CP9's. The prod Grafana uses the same provisioning directory as dev.
 - The backup healthcheck only checks the local volume; a failed off-site upload prints an error but the dump is kept and the container stays healthy.
 - Safari passkeys still need your macOS check. Benchmarks section of the README is a placeholder for CP9's numbers.
+
+## CP11: End-to-end encrypted vaults (2026-12-16)
+
+**Built**
+
+- Contracts: `KeyService` (`SetupKeys`, `GetMyKeys`, `ChangePassphrase`, `GetPublicKey`, `CreateVault`, `PutNamespaceKeys`, `GetNamespaceKey`), `SharedFolder.encrypted`, `KEYS_NOT_SET_UP`. Migration 00020 (`user_keys`, `namespace_keys`; numbers 5 to 19 are left free for parallel checkpoints).
+- `pkg/crypto`: Argon2id passphrase wrapping, X25519 sealed boxes, XChaCha20-Poly1305 chunks, keyed BLAKE3 chunk IDs and the recovery key format, all pinned by JSON vectors shared with the web tests.
+- Server: vault creation (a namespace, its mount and the owner's key in one transaction), key storage, vault upload rules (raw chunks of size + 40), and `ShareFolder` that refuses invitees without a sealed key. Public links and cross-namespace moves on vaults are refused.
+- Desktop: the engine encrypts and decrypts vault chunks per mount; `syncvault keys setup|unlock|lock|passphrase` and `syncvault vault create|share`; a locked vault is reported in `status` and picked up within a minute of unlocking.
+- Web: Settings "Encryption" card (setup, one-time recovery key with the unrecoverable-data warning, unlock by passphrase or recovery key, change passphrase), New vault, vault badge and lock banner, encrypted upload and download, and key sealing in the share dialog. The chunker WASM gained `hash_keyed`.
+- Simulator: every even seed runs a vault; the in-memory server enforces vault rules and the run asserts no stored byte holds plaintext.
+- Tests: `TestNoPlaintextInDatabaseOrBucket` scans every table and bucket object (with a control upload to a normal folder proving the scan can find plaintext); key setup/recovery, dedup, sharing and guards; `TestVaultOnDesktop` (two desktops and a real server); Playwright `vault.spec.ts` (browser output checked against Go vectors, then setup, recovery, upload, download, lock, share).
+
+- Plaintext from a vault never reaches the root namespace. A `.syncvault/vault` marker in each vault folder makes the root engine refuse to upload it. A member who loses a vault keeps unsynced edits on their own computer only, and a share lost while the client was off or the vault locked is cleaned up on the next start (`TestVaultOnDesktop`).
+
+**Decisions for your review** (made autonomously; details in ADR 0010)
+
+- Chunk nonce is synthetic (keyed BLAKE3 of the chunk ID), not random: clients re-encode chunks at upload time and must reproduce the bytes whose SHA-256 was announced. The spec said "random nonce".
+- Vault chunks are never compressed (size side channel) and never deduplicate across vaults or users.
+- No key rotation: removing a member deletes their key row but cannot revoke what they already decrypted.
+- File names, sizes, tree and chunk equality inside a vault stay visible to the server.
+- Public links on a vault and moves into or out of one are refused.
+- Argon2id defaults to 64 MiB, 3 passes so phone browsers cope.
+- The web keeps the unlocked private key in `sessionStorage` until sign-out or "Lock now".
+- `libsodium-wrappers-sumo` moved from a dev to a runtime dependency; no new Go modules. Added `ChangePassphrase` and `CreateVault` RPCs beyond the spec's list.
+
+**Known gaps**
+
+- Chunk GC and the scrubber (CP9) must skip encrypted namespaces: the server cannot verify a keyed hash.
+- Desktop shares vaults by CLI only; no desktop UI for unlock beyond the CLI.
+- No key fingerprints to check a recipient's public key; no encrypted names.
+- Web downloads of vault files are held in memory.
+- Passkeys and vaults in Safari are untested.
+
+**Benchmarks:** none new. A vault chunk costs 40 bytes over its size; Argon2id unlock takes about a second in the browser.
+

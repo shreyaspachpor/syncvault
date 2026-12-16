@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
+	"github.com/shreyaspachpor/syncvault/pkg/crypto"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	"github.com/shreyaspachpor/syncvault/pkg/merkle"
 	"github.com/shreyaspachpor/syncvault/pkg/names"
@@ -25,6 +26,37 @@ import (
 
 // Namespace is the one namespace the model serves.
 const Namespace = "ns"
+
+// SetVault makes the model's namespace an end-to-end encrypted vault, as the real server's uploads service
+// treats one: chunks must be raw at plaintext size + crypto.Overhead. The key is only for checking: the model
+// reports (Violations) any stored chunk that is not valid ciphertext of a chunk whose ID is its keyed hash,
+// which the real server cannot see but the tests and the simulator can.
+func (s *Server) SetVault(key crypto.Key) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.vault = &key
+}
+
+// Violations lists the vault rules broken by what clients stored; empty for a correct client.
+func (s *Server) Violations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.violations)
+}
+
+// BlobsContaining returns the hashes of stored chunks that contain needle.
+func (s *Server) BlobsContaining(needle []byte) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for h, b := range s.blobs {
+		if strings.Contains(string(b), string(needle)) {
+			out = append(out, h)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // Server is the shared state; API gives one device a connection to it.
 type Server struct {
@@ -38,6 +70,9 @@ type Server struct {
 	log      []*v1.Change
 	ids      int
 	Puts     int // chunk PUTs, for delta checks
+
+	vault      *crypto.Key // set: the namespace is an encrypted vault and the model enforces the server's vault rules
+	violations []string    // what a vault client got wrong, for the simulator to report
 }
 
 type file struct {
@@ -252,6 +287,13 @@ func (a *API) StartUpload(_ context.Context, m *v1.StartUploadRequest) (*v1.Star
 	if _, ok := a.s.files[m.GetParentId()]; m.GetFileId() == "" && m.GetParentId() != "" && !ok {
 		return nil, notFound()
 	}
+	if a.s.vault != nil {
+		for _, c := range m.GetChunks() {
+			if c.GetEncoding() != "raw" || c.GetStoredSize() != c.GetSize()+crypto.Overhead {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("vault chunks must be raw ciphertext"))
+			}
+		}
+	}
 	sid := a.s.id("s")
 	a.s.sessions[sid] = &session{req: m, device: a.device}
 	return &v1.StartUploadResponse{SessionId: sid, Missing: a.s.missing(m.GetChunks())}, nil
@@ -392,6 +434,15 @@ func (a *API) PutBlob(_ context.Context, url string, headers map[string]string, 
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	h := strings.TrimPrefix(url, "blob://")
+	if k := a.s.vault; k != nil {
+		plain, err := crypto.DecryptChunk(*k, body, []byte(Namespace))
+		switch {
+		case err != nil:
+			a.s.violations = append(a.s.violations, "chunk "+h+" is not valid ciphertext")
+		case crypto.ChunkID(*k, plain).String() != h:
+			a.s.violations = append(a.s.violations, "chunk "+h+" is not named by its keyed ID")
+		}
+	}
 	a.s.blobs[h], a.s.encs[h] = slices.Clone(body), headers["enc"]
 	a.s.Puts++
 	return nil

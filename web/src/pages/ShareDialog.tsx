@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { errorText, queryClient, shares, useSession } from '../api'
+import { grantAccess } from '../crypto/keys'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { SharedFolder } from '../gen/syncvault/v1/share_pb'
 import {
@@ -45,12 +46,15 @@ export default function ShareDialog({
     enabled: !!ns,
   })
   const invite = useMutation({
-    mutationFn: () =>
-      shares.shareFolder({
+    mutationFn: async () => {
+      // A vault's key is sealed to the invitee in this browser first; the server can't do it.
+      if (share?.encrypted) await grantAccess(ns, email.trim())
+      return shares.shareFolder({
         folderId: folder.id,
         invites: [{ email: email.trim(), role }],
         idempotencyKey: crypto.randomUUID(),
-      }),
+      })
+    },
     onSuccess: (res) => {
       setCreated(res.namespaceId)
       setEmail('')
@@ -84,6 +88,14 @@ export default function ShareDialog({
 
   return (
     <Modal open onClose={onClose} title={`Share ${folder.name}`}>
+      {share?.encrypted && (
+        <p className="mb-3 text-sm">
+          🔒 This is an encrypted vault. Invitees must have set up encryption
+          (Settings) first; the vault key is sealed to them here, in your
+          browser. Removing someone stops their access to the server copy, but
+          cannot take back what they have already decrypted.
+        </p>
+      )}
       {owner && (
         <form onSubmit={submit} className="mb-4 flex flex-col gap-3">
           <Field

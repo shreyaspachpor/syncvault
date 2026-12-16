@@ -26,6 +26,9 @@ commands:
   status                                              show what the daemon is doing
   pause | resume                                      stop or restart syncing
   conflicts                                           list conflicted copies
+  keys setup|unlock|lock|passphrase                   end-to-end encryption keys (passphrase and recovery key)
+  vault create <name>                                 create an encrypted vault folder
+  vault share <name> <email> [--role editor|viewer]   share a vault you own with another account
   logout                                              revoke this device; files stay on disk
 `
 
@@ -36,6 +39,16 @@ type command struct {
 	root     string
 	password bool
 	headless bool
+	args     []string // positional arguments of `keys` and `vault`
+	role     string
+}
+
+// sub is the first positional argument: the subcommand of `keys` and `vault`.
+func (c command) sub() string {
+	if len(c.args) == 0 {
+		return ""
+	}
+	return c.args[0]
 }
 
 func parseArgs(args []string) (command, error) {
@@ -52,15 +65,32 @@ func parseArgs(args []string) (command, error) {
 		fs.BoolVar(&c.password, "password", false, "log in with email and password in the terminal")
 	case "start":
 		fs.BoolVar(&c.headless, "headless", false, "no tray icon")
+	case "keys":
+	case "vault":
+		fs.StringVar(&c.role, "role", "editor", "role for the invited person")
 	case "status", "pause", "resume", "conflicts", "logout":
 	default:
 		return command{}, fmt.Errorf("unknown command %q", c.name)
 	}
-	if err := fs.Parse(args[1:]); err != nil {
-		return command{}, err
+	// Flags may come before or after the positional arguments (`vault share Tax a@b.c --role viewer`).
+	for rest := args[1:]; ; {
+		if err := fs.Parse(rest); err != nil {
+			return command{}, err
+		}
+		if fs.NArg() == 0 || (c.name != "keys" && c.name != "vault") {
+			break
+		}
+		c.args = append(c.args, fs.Arg(0))
+		rest = fs.Args()[1:]
 	}
-	if fs.NArg() > 0 {
+	if left := fs.Args(); c.name != "keys" && c.name != "vault" && len(left) > 0 {
+		c.args = left
+	}
+	if c.name != "keys" && c.name != "vault" && len(c.args) > 0 {
 		return command{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if c.role != "" && c.role != "editor" && c.role != "viewer" {
+		return command{}, fmt.Errorf("--role must be editor or viewer, got %q", c.role)
 	}
 	if c.name == "login" && c.server != "" {
 		s, err := normaliseServer(c.server)
@@ -146,6 +176,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			err = start(c, dir, stdout)
 		case "logout":
 			err = logout(dir, stdout)
+		case "keys":
+			err = keysCmd(c, dir, stdout)
+		case "vault":
+			err = vaultCmd(c, dir, stdout)
 		default:
 			err = control(c.name, dir, stdout)
 		}

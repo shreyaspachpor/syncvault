@@ -62,6 +62,13 @@ func (s *Service) moveAcross(ctx context.Context, id auth.Identity, f db.FileInf
 	if err := dst.RequireWrite(); err != nil {
 		return out, err
 	}
+	for _, ns := range []pgtype.UUID{src.NamespaceID, dst.NamespaceID} {
+		if enc, err := s.q.IsNamespaceEncrypted(ctx, ns); err != nil {
+			return out, err
+		} else if enc {
+			return out, precondition("files cannot be moved into or out of a vault: the server cannot re-encrypt them; copy them through a synced folder instead")
+		}
+	}
 	items, err := s.q.LiveSubtree(ctx, f.ID)
 	if err != nil {
 		return out, err
