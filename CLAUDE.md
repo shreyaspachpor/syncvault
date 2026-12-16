@@ -47,6 +47,10 @@ Ports: API 8080, web 5173, Postgres 5432, SeaweedFS S3 8333 / master 9333, Valke
 
 All settings are environment variables listed in `.env.example`. CP1 added `JWT_SECRET` (at least 32 bytes) and `WEB_ORIGIN` (the web app origin; the WebAuthn RP ID is its hostname).
 
+## Production
+
+`deploy/docker-compose.prod.yml` with `.env.prod` (see `.env.prod.example`); runbook in `docs/operations.md`. Local test: `DOMAIN=localhost TLS_MODE=internal HTTPS_PORT=8443`, then `E2E_BASE_URL=https://localhost:8443 npx playwright test` in `web/`. `sh deploy/test-backup.sh` checks backup and restore.
+
 ## Known unverified
 
 - Passkeys in Safari: only Chromium is covered by Playwright. The user will test macOS/Safari later.

@@ -1,0 +1,99 @@
+name: Release
+
+# Tag vX.Y.Z to publish: desktop client archives for Windows, macOS (arm64, amd64) and Linux, SHA256SUMS,
+# a GitHub release, and the server image on GHCR. Run it by hand (workflow_dispatch) for a dry run: it builds
+# everything and keeps the files as workflow artifacts, but creates no release and pushes no image.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, goos: windows, goarch: amd64, cgo: "0", ext: zip }
+          - { os: ubuntu-latest, goos: linux, goarch: amd64, cgo: "0", ext: tar.gz }
+          # The macOS tray needs cgo, so these build natively on a macOS runner (amd64 cross-compiles with clang).
+          - { os: macos-latest, goos: darwin, goarch: arm64, cgo: "1", ext: tar.gz }
+          - { os: macos-latest, goos: darwin, goarch: amd64, cgo: "1", ext: tar.gz }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - name: Build and package
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          name="syncvault-${VERSION}-${GOOS}-${GOARCH}"
+          bin=syncvault; [ "$GOOS" = windows ] && bin=syncvault.exe
+          mkdir -p "dist/$name"
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/$name/$bin" ./client/cmd/syncvault
+          cp README.md "dist/$name/"
+          cd dist
+          if [ "${{ matrix.ext }}" = zip ]; then 7z a -bso0 "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+          rm -r "$name"
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: client-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum syncvault-* > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: dist/*
+      - name: Create the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+    permissions:
+      contents: write
+
+  server-image:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and push ghcr.io/<owner>/syncvault-server
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/syncvault-server"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+          docker build -f deploy/Dockerfile.server -t "$image:$GITHUB_REF_NAME" -t "$image:latest" .
+          docker push "$image:$GITHUB_REF_NAME"
+          docker push "$image:latest"

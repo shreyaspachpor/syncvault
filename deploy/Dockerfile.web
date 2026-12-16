@@ -1,0 +1,28 @@
+# Caddy with the built web app baked in. Build from the repo root: docker build -f deploy/Dockerfile.web .
+
+# WebAssembly chunker and zstd (web/public/*.wasm are not committed). Same flags as `make wasm`.
+FROM tinygo/tinygo:0.45.0 AS wasm
+USER root
+WORKDIR /src
+COPY go.work ./
+COPY pkg ./pkg
+COPY server/go.mod ./server/go.mod
+COPY client/go.mod ./client/go.mod
+COPY sim/go.mod ./sim/go.mod
+RUN mkdir -p /out && \
+    tinygo build -target=wasm-unknown -opt=2 -no-debug -scheduler=none -gc=conservative -o /out/chunker.wasm ./pkg/wasm && \
+    tinygo build -target=wasm-unknown -opt=z -no-debug -scheduler=none -gc=leaking -o /out/zstd.wasm ./pkg/wasm/zstd
+
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+COPY --from=wasm /out/*.wasm ./public/
+RUN npm run build
+
+FROM caddy:2.10-alpine
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/caddy /etc/caddy/tls
+COPY --from=web /web/dist /srv/web
+EXPOSE 80 443

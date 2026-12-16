@@ -1,0 +1,56 @@
+# Public entry point. Only what the web app and desktop clients need is reachable:
+#   /syncvault.v1.*  Connect RPCs (API)      /s/*  public links (API)      /healthz
+#   /<bucket>/*      presigned chunk PUT/GET (SeaweedFS, Host header kept, ADR 0005)
+# Everything else is the web app (SPA fallback). /metrics and /readyz are never proxied.
+{$DOMAIN:localhost} {
+	import /etc/caddy/tls/{$TLS_MODE:auto}.caddy
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+
+	@private path /metrics /metrics/* /readyz
+	handle @private {
+		respond 404
+	}
+
+	handle /syncvault.v1.* {
+		# -1 flushes immediately: WatchChanges is a server stream.
+		reverse_proxy server:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle /s/* {
+		reverse_proxy server:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle /healthz {
+		reverse_proxy server:8080
+	}
+
+	# Presigned URLs are signed for the public origin, so the Host header must reach SeaweedFS unchanged
+	# (reverse_proxy does that by default). The bucket name is the first path segment.
+	handle /{$S3_BUCKET:syncvault-chunks}/* {
+		reverse_proxy seaweedfs:8333 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		root * /srv/web
+		# Hashed assets cache forever; index.html and the wasm modules revalidate.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
