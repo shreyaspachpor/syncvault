@@ -262,6 +262,29 @@ func (q *Queries) InsertVersionChunks(ctx context.Context, arg InsertVersionChun
 	return err
 }
 
+const lockRecordedChunks = `-- name: LockRecordedChunks :one
+SELECT count(*)::bigint FROM (
+    SELECT 1 FROM chunks
+    WHERE namespace_id = $1 AND hash = ANY ($2::text[])
+    ORDER BY hash
+    FOR UPDATE
+) l
+`
+
+type LockRecordedChunksParams struct {
+	NamespaceID pgtype.UUID
+	Hashes      []string
+}
+
+// Row-locks the namespace's chunks for these hashes until the commit ends, so the GC sweep (SKIP LOCKED) cannot
+// delete one between the commit's check and its new reference; returns how many still exist.
+func (q *Queries) LockRecordedChunks(ctx context.Context, arg LockRecordedChunksParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockRecordedChunks, arg.NamespaceID, arg.Hashes)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockUploadSession = `-- name: LockUploadSession :one
 SELECT id, namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, status, result, expires_at, created_at FROM upload_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
 `

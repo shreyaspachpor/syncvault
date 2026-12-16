@@ -260,6 +260,22 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 	if err := q.InsertVersionChunks(ctx, p); err != nil {
 		return 0, err
 	}
+	var recorded []string // chunks the pre-check found recorded: they must still be, now under lock
+	for _, r := range uniq {
+		if _, ok := stored[r.Hash]; !ok {
+			recorded = append(recorded, r.Hash)
+		}
+	}
+	if len(recorded) > 0 {
+		n, err := q.LockRecordedChunks(ctx, db.LockRecordedChunksParams{NamespaceID: sess.NamespaceID, Hashes: recorded})
+		if err != nil {
+			return 0, err
+		}
+		if n != int64(len(recorded)) {
+			return 0, connect.NewError(connect.CodeAborted,
+				errors.New("a chunk was garbage-collected during the upload; call GetUploadSession and upload it again"))
+		}
+	}
 	refsArg := db.AddChunkRefsParams{NamespaceID: sess.NamespaceID}
 	for _, r := range uniq {
 		if st, ok := stored[r.Hash]; ok {
