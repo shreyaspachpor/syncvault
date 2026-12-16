@@ -569,6 +569,18 @@ func (e *Engine) merkleResync(ctx context.Context) error {
 			if ent, ok, err := e.db.Get(c.Path); err != nil {
 				return err
 			} else if ok {
+				if c.Kind == merkle.Removed { // gone from this path, but maybe moved: move it here too, edits inside and all
+					info, err := e.api.Stat(ctx, ent.FileID)
+					if err == nil {
+						if err := e.applyOne(ctx, ent.FileID, info, false); err != nil {
+							return err
+						}
+						continue
+					}
+					if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+						return err
+					}
+				}
 				if err := e.removeLocal(ent); err != nil {
 					return err
 				}
