@@ -235,7 +235,7 @@ func (c *Client) PutBlob(ctx context.Context, url string, headers map[string]str
 	if err != nil {
 		return err
 	}
-	req.ContentLength = int64(len(body)) // the throttling wrapper hides the length
+	req.ContentLength = int64(len(body))          // the throttling wrapper hides the length
 	req.GetBody = func() (io.ReadCloser, error) { // so the transport can replay the PUT on a dropped connection
 		return io.NopCloser(c.up.Reader(ctx, bytes.NewReader(body))), nil
 	}
