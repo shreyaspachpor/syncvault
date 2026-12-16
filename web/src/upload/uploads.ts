@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
-import { errorText, queryClient, uploads } from '../api'
+import { errorText, queryClient, reasonOf, uploads } from '../api'
 import { sealChunk } from '../crypto/chunk'
-import { vaultKey } from '../crypto/keys'
+import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
+import { keyring, rotateVault } from '../crypto/keys'
 import { encodeChunk } from './hashing'
 import { dropPending, savePending, type Pending } from './pending'
 import type { WorkerChunk, WorkerIn, WorkerOut } from './upload.worker'
@@ -80,13 +81,19 @@ export async function fetchRetry(url: string, init: RequestInit) {
   }
 }
 
-/** A vault's key and namespace, which turn on encryption for an upload. */
-type Vault = NonNullable<WorkerIn['vault']>
+/** A vault's current key, its epoch and namespace, which turn on encryption for an upload. */
+type Vault = NonNullable<WorkerIn['vault']> & { epoch: number }
 
 /** The vault an upload into namespace ns goes to, if ns is a vault (throws while it is locked). */
 async function vaultOf(ns: string): Promise<Vault | undefined> {
-  const key = await vaultKey(ns)
-  return key && { key, namespaceId: ns }
+  let ring = await keyring(ns)
+  if (ring?.rotationRequired) {
+    // A member left: rotate now (needs owner or editor; a viewer cannot upload anyway).
+    await rotateVault(ns, true).catch(() => {})
+    ring = await keyring(ns, true)
+  }
+  const key = ring?.keys.get(ring.epoch)
+  return ring && key ? { key, namespaceId: ns, epoch: ring.epoch } : undefined
 }
 
 function hashInWorker(file: File, signal: AbortSignal, vault?: Vault) {
@@ -233,47 +240,91 @@ function uploadOne(
   namespaceId = '',
 ) {
   return runJob(job, async (signal, setSession) => {
-    const vault = await vaultOf(namespaceId)
-    const chunks = await hashInWorker(file, signal, vault)
-    const start = await uploads.startUpload(
-      {
-        namespaceId,
-        parentId,
-        name: file.name,
-        ...target,
-        size: BigInt(file.size),
-        chunks: chunks.map((c) => ({
-          hash: c.hash,
-          size: BigInt(c.length),
-          encoding: c.encoding,
-          storedSize: BigInt(c.storedSize),
-          checksumSha256: c.sha256,
-        })),
-        idempotencyKey: crypto.randomUUID(),
-      },
-      { signal },
-    )
-    setSession(start.sessionId)
-    await savePending({
-      sessionId: start.sessionId,
-      name: file.name,
-      size: file.size,
-      lastModified: file.lastModified,
-      parentId,
-      namespaceId,
-      chunks,
-      expiresAt: Number(start.expiresAt?.seconds ?? 0n) * 1000,
-    })
-    await sendAndCommit(
-      job,
-      file,
-      chunks,
-      start.sessionId,
-      start.missing,
-      signal,
-      vault,
-    )
+    // After a key rotation the server refuses the old epoch: fetch the new keys and encrypt again. After a member
+    // left it refuses every upload until the key is rotated: rotate (we are an owner or editor) and go again.
+    for (let attempt = 0; ; attempt++) {
+      let session = ''
+      try {
+        return await uploadAttempt(
+          job,
+          file,
+          parentId,
+          target,
+          namespaceId,
+          signal,
+          (id) => setSession((session = id)),
+        )
+      } catch (e) {
+        const reason = reasonOf(e)
+        if (
+          attempt >= 3 ||
+          (reason !== ErrorReason.STALE_KEY_EPOCH &&
+            reason !== ErrorReason.ROTATION_REQUIRED)
+        )
+          throw e
+        if (session) {
+          uploads.abortUpload({ sessionId: session }).catch(() => {})
+          await dropPending(session)
+        }
+        if (reason === ErrorReason.ROTATION_REQUIRED)
+          await rotateVault(namespaceId, true)
+        await keyring(namespaceId, true)
+        update(job.id, { status: 'hashing' })
+      }
+    }
   })
+}
+
+async function uploadAttempt(
+  job: Job,
+  file: File,
+  parentId: string,
+  target: VersionTarget | undefined,
+  namespaceId: string,
+  signal: AbortSignal,
+  setSession: (id: string) => void,
+) {
+  const vault = await vaultOf(namespaceId)
+  const chunks = await hashInWorker(file, signal, vault)
+  const start = await uploads.startUpload(
+    {
+      namespaceId,
+      parentId,
+      name: file.name,
+      ...target,
+      size: BigInt(file.size),
+      chunks: chunks.map((c) => ({
+        hash: c.hash,
+        size: BigInt(c.length),
+        encoding: c.encoding,
+        storedSize: BigInt(c.storedSize),
+        checksumSha256: c.sha256,
+      })),
+      keyEpoch: vault?.epoch ?? 0,
+      idempotencyKey: crypto.randomUUID(),
+    },
+    { signal },
+  )
+  setSession(start.sessionId)
+  await savePending({
+    sessionId: start.sessionId,
+    name: file.name,
+    size: file.size,
+    lastModified: file.lastModified,
+    parentId,
+    namespaceId,
+    chunks,
+    expiresAt: Number(start.expiresAt?.seconds ?? 0n) * 1000,
+  })
+  await sendAndCommit(
+    job,
+    file,
+    chunks,
+    start.sessionId,
+    start.missing,
+    signal,
+    vault,
+  )
 }
 
 /** Uploads files one after another into parentId ('' = root of namespaceId, '' = the caller's own), or as a new version of target. */

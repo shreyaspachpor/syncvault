@@ -1,6 +1,5 @@
 import { files } from '../api'
-import { openChunk } from '../crypto/chunk'
-import { vaultKey } from '../crypto/keys'
+import { keyring, openVaultChunk } from '../crypto/keys'
 import { blake3Hex, decodeChunk } from './hashing'
 import { fetchRetry, pool } from './uploads'
 
@@ -8,17 +7,17 @@ import { fetchRetry, pool } from './uploads'
 export async function downloadFile(fileId: string, versionNo = 0n) {
   const plan = await files.getDownloadPlan({ fileId, versionNo })
   const ns = plan.file?.namespaceId ?? ''
-  const key = await vaultKey(ns) // undefined unless the file is in a vault
+  const ring = await keyring(ns) // undefined unless the file is in a vault
   const parts: Uint8Array<ArrayBuffer>[] = new Array(plan.chunks.length)
   await pool(
     plan.chunks.map((c, i) => ({ c, i })),
     4,
     async ({ c, i }) => {
       const res = await fetchRetry(c.url, {})
-      if (key) {
-        parts[i] = (await openChunk(
-          key,
+      if (ring) {
+        parts[i] = (await openVaultChunk(
           ns,
+          ring,
           new Uint8Array(await res.arrayBuffer()),
           c.hash,
         )) as Uint8Array<ArrayBuffer>

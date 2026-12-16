@@ -8,7 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
+	"connectrpc.com/connect"
+
+	"github.com/shreyaspachpor/syncvault/client/syncengine"
+	"github.com/shreyaspachpor/syncvault/pkg/apierr"
 	"github.com/shreyaspachpor/syncvault/pkg/crypto"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
@@ -25,6 +30,10 @@ type Server interface {
 	CreateVault(ctx context.Context, name string, wrappedKey []byte) (*v1.CreateVaultResponse, error)
 	PutNamespaceKeys(ctx context.Context, ns string, keys []*v1.NamespaceKey) error
 	GetNamespaceKey(ctx context.Context, ns string) (*v1.GetNamespaceKeyResponse, error)
+	RotateNamespaceKey(ctx context.Context, ns string, newEpoch uint32, keys []*v1.NamespaceKey) error
+	ListVaultMembers(ctx context.Context, ns string) (*v1.ListVaultMembersResponse, error)
+	ListMembers(ctx context.Context, ns string) ([]*v1.Member, error)
+	RemoveMember(ctx context.Context, ns, userID string) error
 }
 
 // Store keeps the unlocked private key between runs (the OS keychain in the client).
@@ -168,20 +177,32 @@ func (m *Manager) keyPair(ctx context.Context) (crypto.KeyPair, error) {
 	return crypto.KeyPair{Public: pub, Private: priv}, nil
 }
 
-// VaultKey returns the key of vault namespace ns. It implements syncengine.VaultKeys.
-func (m *Manager) VaultKey(ctx context.Context, ns string) (crypto.Key, error) {
+// VaultKeys returns every epoch's key of vault namespace ns that the caller holds. It implements
+// syncengine.VaultKeys.
+func (m *Manager) VaultKeys(ctx context.Context, ns string) (syncengine.VaultKeyset, error) {
 	kp, err := m.keyPair(ctx)
 	if err != nil {
-		return crypto.Key{}, err
+		return syncengine.VaultKeyset{}, err
 	}
 	res, err := m.Server.GetNamespaceKey(ctx, ns)
 	if err != nil {
-		return crypto.Key{}, err
+		return syncengine.VaultKeyset{}, err
 	}
 	if !res.GetEncrypted() {
-		return crypto.Key{}, errors.New("not a vault")
+		return syncengine.VaultKeyset{}, errors.New("not a vault")
 	}
-	return crypto.OpenVaultKey(kp, res.GetWrappedKey())
+	set := syncengine.VaultKeyset{Epoch: res.GetKeyEpoch(), Keys: map[uint32]crypto.Key{}, RotationRequired: res.GetRotationRequired()}
+	for _, k := range res.GetKeys() {
+		key, err := crypto.OpenVaultKey(kp, k.GetWrappedKey())
+		if err != nil {
+			return set, fmt.Errorf("vault key for epoch %d: %w", k.GetEpoch(), err)
+		}
+		set.Keys[k.GetEpoch()] = key
+	}
+	if _, ok := set.Keys[set.Epoch]; !ok {
+		return set, errors.New("the server returned no key for the current epoch")
+	}
+	return set, nil
 }
 
 // CreateVault makes a new vault with a fresh key, sealed to the user's own public key. It returns the vault's
@@ -206,10 +227,10 @@ func (m *Manager) CreateVault(ctx context.Context, name string) (namespaceID, fo
 	return res.GetNamespaceId(), res.GetFolder().GetId(), nil
 }
 
-// GrantAccess seals vault ns's key to the user with this email, so the owner can then invite them
-// (ShareFolder). The person must have set up encryption themselves.
+// GrantAccess seals every epoch's key of vault ns to the user with this email (the old ones so they can read
+// existing files), so the owner can then invite them (ShareFolder). The person must have set up encryption.
 func (m *Manager) GrantAccess(ctx context.Context, ns, email string) error {
-	vk, err := m.VaultKey(ctx, ns)
+	set, err := m.VaultKeys(ctx, ns)
 	if err != nil {
 		return err
 	}
@@ -217,13 +238,96 @@ func (m *Manager) GrantAccess(ctx context.Context, ns, email string) error {
 	if err != nil {
 		return err
 	}
-	var pub crypto.Key
-	if copy(pub[:], pk.GetPublicKey()) != len(pub) {
-		return errors.New("the server returned a malformed public key")
-	}
-	sealed, err := crypto.SealVaultKey(pub, vk)
+	pub, err := publicKey(pk.GetPublicKey())
 	if err != nil {
 		return err
 	}
-	return m.Server.PutNamespaceKeys(ctx, ns, []*v1.NamespaceKey{{UserId: pk.GetUserId(), WrappedKey: sealed}})
+	var keys []*v1.NamespaceKey
+	for ep, vk := range set.Keys {
+		sealed, err := crypto.SealVaultKey(pub, vk)
+		if err != nil {
+			return err
+		}
+		keys = append(keys, &v1.NamespaceKey{UserId: pk.GetUserId(), Epoch: ep, WrappedKey: sealed})
+	}
+	return m.Server.PutNamespaceKeys(ctx, ns, keys)
+}
+
+func publicKey(b []byte) (crypto.Key, error) {
+	var pub crypto.Key
+	if copy(pub[:], b) != len(pub) || len(b) != len(pub) {
+		return pub, errors.New("the server returned a malformed public key")
+	}
+	return pub, nil
+}
+
+// Rotate starts a new key epoch for vault ns: a fresh random key sealed to every current member. Content
+// uploaded from now on is encrypted under it; older files stay readable with their epoch's key (ADR 0012). It
+// retries when the member list changes or someone else rotates at the same moment. Needs owner or editor rights.
+func (m *Manager) Rotate(ctx context.Context, ns string) error { return m.rotate(ctx, ns, false) }
+
+// RotateIfRequired rotates only while a member's departure still owes a rotation; when someone else already
+// rotated it does nothing. It implements syncengine.VaultRotator.
+func (m *Manager) RotateIfRequired(ctx context.Context, ns string) error {
+	return m.rotate(ctx, ns, true)
+}
+
+func (m *Manager) rotate(ctx context.Context, ns string, onlyIfRequired bool) error {
+	var err error
+	for range 4 {
+		if err = m.rotateOnce(ctx, ns, onlyIfRequired); apierr.Reason(err) != v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH &&
+			connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			return err
+		}
+	}
+	return err
+}
+
+func (m *Manager) rotateOnce(ctx context.Context, ns string, onlyIfRequired bool) error {
+	if _, err := m.keyPair(ctx); err != nil { // locked: fail before touching the server
+		return err
+	}
+	res, err := m.Server.ListVaultMembers(ctx, ns)
+	if err != nil {
+		return err
+	}
+	if onlyIfRequired && !res.GetRotationRequired() {
+		return nil
+	}
+	vk, err := crypto.NewVaultKey()
+	if err != nil {
+		return err
+	}
+	epoch := res.GetKeyEpoch() + 1
+	keys := make([]*v1.NamespaceKey, 0, len(res.GetMembers()))
+	for _, mem := range res.GetMembers() {
+		pub, err := publicKey(mem.GetPublicKey())
+		if err != nil {
+			return fmt.Errorf("member %s has no usable public key: %w", mem.GetUserId(), err)
+		}
+		sealed, err := crypto.SealVaultKey(pub, vk)
+		if err != nil {
+			return err
+		}
+		keys = append(keys, &v1.NamespaceKey{UserId: mem.GetUserId(), Epoch: epoch, WrappedKey: sealed})
+	}
+	return m.Server.RotateNamespaceKey(ctx, ns, epoch, keys)
+}
+
+// RemoveMember removes the member with this email from vault ns (owner only) and rotates the key, so the
+// removed person cannot decrypt anything uploaded afterwards.
+func (m *Manager) RemoveMember(ctx context.Context, ns, email string) error {
+	members, err := m.Server.ListMembers(ctx, ns)
+	if err != nil {
+		return err
+	}
+	for _, mem := range members {
+		if strings.EqualFold(mem.GetEmail(), email) {
+			if err := m.Server.RemoveMember(ctx, ns, mem.GetUserId()); err != nil {
+				return err
+			}
+			return m.Rotate(ctx, ns)
+		}
+	}
+	return fmt.Errorf("%s is not a member of this vault", email)
 }

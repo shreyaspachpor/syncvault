@@ -93,6 +93,7 @@ Each is a short [decision record](docs/adr/):
 - [0009](docs/adr/0009-cp9-gc-and-observability.md) chunk garbage collection and observability
 - [0010](docs/adr/0010-e2ee-vaults.md) end-to-end encrypted vaults and their dedup trade-off
 - [0011](docs/adr/0011-cp10-deployment.md) deployment, backups and releases
+- [0012](docs/adr/0012-vault-key-rotation.md) vault key rotation (epochs, lazy re-encryption)
 
 ## Docs
 

@@ -179,8 +179,10 @@ type StartUploadRequest struct {
 	Size           int64       `protobuf:"varint,6,opt,name=size,proto3" json:"size,omitempty"`
 	Chunks         []*ChunkRef `protobuf:"bytes,7,rep,name=chunks,proto3" json:"chunks,omitempty"`
 	IdempotencyKey string      `protobuf:"bytes,8,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Vaults only: the key epoch the chunks were encrypted under; it must be the vault's current epoch (ADR 0012).
+	KeyEpoch      uint32 `protobuf:"varint,9,opt,name=key_epoch,json=keyEpoch,proto3" json:"key_epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartUploadRequest) Reset() {
@@ -267,6 +269,13 @@ func (x *StartUploadRequest) GetIdempotencyKey() string {
 		return x.IdempotencyKey
 	}
 	return ""
+}
+
+func (x *StartUploadRequest) GetKeyEpoch() uint32 {
+	if x != nil {
+		return x.KeyEpoch
+	}
+	return 0
 }
 
 type StartUploadResponse struct {
@@ -645,7 +654,7 @@ const file_syncvault_v1_upload_proto_rawDesc = "" +
 	"\aheaders\x18\x03 \x03(\v2&.syncvault.v1.ChunkUpload.HeadersEntryR\aheaders\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x91\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xae\x02\n" +
 	"\x12StartUploadRequest\x12!\n" +
 	"\fnamespace_id\x18\x01 \x01(\tR\vnamespaceId\x12\x1b\n" +
 	"\tparent_id\x18\x02 \x01(\tR\bparentId\x12\x12\n" +
@@ -654,7 +663,8 @@ const file_syncvault_v1_upload_proto_rawDesc = "" +
 	"\fbase_version\x18\x05 \x01(\x03R\vbaseVersion\x12\x12\n" +
 	"\x04size\x18\x06 \x01(\x03R\x04size\x12.\n" +
 	"\x06chunks\x18\a \x03(\v2\x16.syncvault.v1.ChunkRefR\x06chunks\x12'\n" +
-	"\x0fidempotency_key\x18\b \x01(\tR\x0eidempotencyKey\"\xa4\x01\n" +
+	"\x0fidempotency_key\x18\b \x01(\tR\x0eidempotencyKey\x12\x1b\n" +
+	"\tkey_epoch\x18\t \x01(\rR\bkeyEpoch\"\xa4\x01\n" +
 	"\x13StartUploadResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x123\n" +
