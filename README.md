@@ -6,7 +6,7 @@ Go server and desktop client, React web app, PostgreSQL, SeaweedFS (S3 API) and 
 
 ## Status
 
-**CP8 done: sharing, public links and quotas.** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders with viewer and editor roles on web and desktop, public links with password, expiry and download limits, and per-account storage quotas. Next: garbage collection, observability and performance (CP9). See the [progress log](docs/progress.md) for details and benchmarks.
+**CP11 done: end-to-end encrypted vaults** (built on CP8's sharing; garbage collection and observability, CP9, are tracked separately). Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders with viewer and editor roles on web and desktop, public links with password, expiry and download limits, and per-account storage quotas, and encrypted vaults the server cannot read (passphrase and recovery key, keyed chunk IDs, sealed vault keys for members; names and sizes stay visible, see [ADR 0010](docs/adr/0010-e2ee-vaults.md)). See the [progress log](docs/progress.md) for details and benchmarks.
 
 ## Run it locally
 
