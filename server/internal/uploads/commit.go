@@ -20,6 +20,7 @@ import (
 	"github.com/shreyaspachpor/syncvault/server/internal/auth"
 	"github.com/shreyaspachpor/syncvault/server/internal/db"
 	"github.com/shreyaspachpor/syncvault/server/internal/files"
+	"github.com/shreyaspachpor/syncvault/server/internal/metrics"
 	"github.com/shreyaspachpor/syncvault/server/internal/namespaces"
 	"github.com/shreyaspachpor/syncvault/server/internal/quota"
 )
@@ -100,7 +101,8 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 	}
 
 	var out *v1.CommitUploadResponse
-	var seq int64
+	var seq, uploaded int64
+	var conflict bool
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 		// Serialises with Delete and Move, so a new file never lands in a folder being deleted.
 		if err := q.LockNamespaceTree(ctx, sess.NamespaceID); err != nil {
@@ -126,9 +128,10 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 				return err
 			}
 		}
-		if err := s.writeVersion(ctx, q, sess, id, fileID, version, origin, refs, uniq, stored); err != nil {
+		if uploaded, err = s.writeVersion(ctx, q, sess, id, fileID, version, origin, refs, uniq, stored); err != nil {
 			return err
 		}
+		conflict = origin == "conflict"
 		action := "update"
 		if version == 1 { // a new file or a conflicted copy
 			action = "create"
@@ -148,6 +151,10 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 		return q.FinishUploadSession(ctx, db.FinishUploadSessionParams{ID: sess.ID, Status: "committed", Result: result})
 	})
 	if err == nil {
+		metrics.BytesUploaded.Add(float64(uploaded))
+		if conflict {
+			metrics.CommitConflicts.Inc()
+		}
 		files.Publish(ctx, s.log, s.vk, sess.NamespaceID, seq)
 	}
 	return out, err
@@ -226,7 +233,7 @@ func (s *Service) conflictedCopy(ctx context.Context, q *db.Queries, ns, parent 
 
 // writeVersion records the version, its chunk list, the chunk references and the owner's used bytes.
 func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.UploadSession, id auth.Identity, fileID pgtype.UUID,
-	version int64, origin string, refs, uniq []chunkRef, stored map[string]chunkRef) error {
+	version int64, origin string, refs, uniq []chunkRef, stored map[string]chunkRef) (int64, error) {
 	chunks := make([]chunker.Chunk, len(refs))
 	p := db.InsertVersionChunksParams{Idxs: make([]int32, len(refs)), Hashes: make([]string, len(refs)),
 		Offsets: make([]int64, len(refs)), Lengths: make([]int64, len(refs))}
@@ -235,7 +242,7 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 	for i, r := range refs {
 		h, err := hashing.Parse(r.Hash)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		chunks[i] = chunker.Chunk{Offset: off, Length: int(r.Size), Hash: h}
 		p.Idxs[i], p.Hashes[i], p.Offsets[i], p.Lengths[i] = int32(i), r.Hash, off, r.Size //nolint:gosec // i < 2^31: at most 50 GiB / 1 byte chunks is bounded by the request size limit
@@ -247,11 +254,27 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 		CreatedByUser: id.UserID, CreatedByDevice: sess.DeviceID, Origin: origin,
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	p.VersionID = vid
 	if err := q.InsertVersionChunks(ctx, p); err != nil {
-		return err
+		return 0, err
+	}
+	var recorded []string // chunks the pre-check found recorded: they must still be, now under lock
+	for _, r := range uniq {
+		if _, ok := stored[r.Hash]; !ok {
+			recorded = append(recorded, r.Hash)
+		}
+	}
+	if len(recorded) > 0 {
+		n, err := q.LockRecordedChunks(ctx, db.LockRecordedChunksParams{NamespaceID: sess.NamespaceID, Hashes: recorded})
+		if err != nil {
+			return 0, err
+		}
+		if n != int64(len(recorded)) {
+			return 0, connect.NewError(connect.CodeAborted,
+				errors.New("a chunk was garbage-collected during the upload; call GetUploadSession and upload it again"))
+		}
 	}
 	refsArg := db.AddChunkRefsParams{NamespaceID: sess.NamespaceID}
 	for _, r := range uniq {
@@ -266,11 +289,11 @@ func (s *Service) writeVersion(ctx context.Context, q *db.Queries, sess db.Uploa
 	}
 	newBytes, err := q.AddChunkRefs(ctx, refsArg)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// Over quota rolls back the whole transaction, so no version is written.
 	if err := quota.Charge(ctx, q, sess.NamespaceID, newBytes); err != nil {
-		return err
+		return 0, err
 	}
-	return q.SetCurrentVersion(ctx, db.SetCurrentVersionParams{ID: fileID, VersionNo: version, Size: sess.Size})
+	return newBytes, q.SetCurrentVersion(ctx, db.SetCurrentVersionParams{ID: fileID, VersionNo: version, Size: sess.Size})
 }

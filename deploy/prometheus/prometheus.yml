@@ -6,7 +6,7 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
-  # The API's /metrics endpoint arrives in CP9; until then this target shows as down.
+  # The API's /metrics endpoint; down while no server runs on :8080.
   - job_name: syncvault-api
     static_configs:
       - targets: ["host.docker.internal:8080"]
