@@ -9,9 +9,9 @@ WITH touched AS (
 SELECT c.hash FROM chunks c WHERE c.namespace_id = sqlc.arg(namespace_id) AND c.hash = ANY (sqlc.arg(hashes)::text[]);
 
 -- name: CreateUploadSession :one
-INSERT INTO upload_sessions (namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, expires_at)
+INSERT INTO upload_sessions (namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, key_epoch, expires_at)
 VALUES (sqlc.arg(namespace_id), sqlc.arg(user_id), sqlc.arg(device_id), sqlc.narg(file_id), sqlc.narg(parent_id),
-        sqlc.arg(name), sqlc.arg(base_version), sqlc.arg(size), sqlc.arg(chunk_list), now() + interval '24 hours')
+        sqlc.arg(name), sqlc.arg(base_version), sqlc.arg(size), sqlc.arg(chunk_list), sqlc.arg(key_epoch), now() + interval '24 hours')
 RETURNING id, expires_at;
 
 -- name: GetUploadSession :one

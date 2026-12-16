@@ -11,6 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const bumpNamespaceEpoch = `-- name: BumpNamespaceEpoch :execrows
+UPDATE namespaces SET key_epoch = $1 WHERE id = $2 AND key_epoch = $1 - 1 AND encrypted
+`
+
+type BumpNamespaceEpochParams struct {
+	NewEpoch int32
+	ID       pgtype.UUID
+}
+
+// Compare-and-set: zero rows when someone else rotated first.
+func (q *Queries) BumpNamespaceEpoch(ctx context.Context, arg BumpNamespaceEpochParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bumpNamespaceEpoch, arg.NewEpoch, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createVaultNamespace = `-- name: CreateVaultNamespace :exec
 INSERT INTO namespaces (id, kind, owner_id, encrypted) VALUES ($1, 'shared', $2, true)
 `
@@ -39,27 +57,20 @@ func (q *Queries) DeleteNamespaceKey(ctx context.Context, arg DeleteNamespaceKey
 	return err
 }
 
-const getNamespaceKey = `-- name: GetNamespaceKey :one
-SELECT n.encrypted, COALESCE(k.wrapped_key, ''::bytea)::bytea AS wrapped_key
-FROM namespaces n LEFT JOIN namespace_keys k ON k.namespace_id = n.id AND k.user_id = $1
-WHERE n.id = $2
+const getNamespaceEpoch = `-- name: GetNamespaceEpoch :one
+SELECT encrypted, key_epoch FROM namespaces WHERE id = $1
 `
 
-type GetNamespaceKeyParams struct {
-	UserID      pgtype.UUID
-	NamespaceID pgtype.UUID
+type GetNamespaceEpochRow struct {
+	Encrypted bool
+	KeyEpoch  int32
 }
 
-type GetNamespaceKeyRow struct {
-	Encrypted  bool
-	WrappedKey []byte
-}
-
-// encrypted, and the caller's wrapped key (empty when there is none).
-func (q *Queries) GetNamespaceKey(ctx context.Context, arg GetNamespaceKeyParams) (GetNamespaceKeyRow, error) {
-	row := q.db.QueryRow(ctx, getNamespaceKey, arg.UserID, arg.NamespaceID)
-	var i GetNamespaceKeyRow
-	err := row.Scan(&i.Encrypted, &i.WrappedKey)
+// encrypted and the current key epoch.
+func (q *Queries) GetNamespaceEpoch(ctx context.Context, id pgtype.UUID) (GetNamespaceEpochRow, error) {
+	row := q.db.QueryRow(ctx, getNamespaceEpoch, id)
+	var i GetNamespaceEpochRow
+	err := row.Scan(&i.Encrypted, &i.KeyEpoch)
 	return i, err
 }
 
@@ -106,7 +117,8 @@ func (q *Queries) GetUserKeys(ctx context.Context, userID pgtype.UUID) (GetUserK
 }
 
 const hasNamespaceKey = `-- name: HasNamespaceKey :one
-SELECT EXISTS (SELECT 1 FROM namespace_keys WHERE namespace_id = $1 AND user_id = $2)
+SELECT EXISTS (SELECT 1 FROM namespace_keys k JOIN namespaces n ON n.id = k.namespace_id AND n.key_epoch = k.epoch
+               WHERE k.namespace_id = $1 AND k.user_id = $2)
 `
 
 type HasNamespaceKeyParams struct {
@@ -114,6 +126,7 @@ type HasNamespaceKeyParams struct {
 	UserID      pgtype.UUID
 }
 
+// Whether the user holds the vault's current key.
 func (q *Queries) HasNamespaceKey(ctx context.Context, arg HasNamespaceKeyParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasNamespaceKey, arg.NamespaceID, arg.UserID)
 	var exists bool
@@ -177,6 +190,86 @@ func (q *Queries) IsNamespaceEncrypted(ctx context.Context, id pgtype.UUID) (boo
 	return encrypted, err
 }
 
+const listMemberKeys = `-- name: ListMemberKeys :many
+SELECT epoch, wrapped_key FROM namespace_keys WHERE namespace_id = $1 AND user_id = $2 ORDER BY epoch
+`
+
+type ListMemberKeysParams struct {
+	NamespaceID pgtype.UUID
+	UserID      pgtype.UUID
+}
+
+type ListMemberKeysRow struct {
+	Epoch      int32
+	WrappedKey []byte
+}
+
+// The caller's sealed key for every epoch they hold.
+func (q *Queries) ListMemberKeys(ctx context.Context, arg ListMemberKeysParams) ([]ListMemberKeysRow, error) {
+	rows, err := q.db.Query(ctx, listMemberKeys, arg.NamespaceID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMemberKeysRow
+	for rows.Next() {
+		var i ListMemberKeysRow
+		if err := rows.Scan(&i.Epoch, &i.WrappedKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVaultMembers = `-- name: ListVaultMembers :many
+SELECT m.user_id, m.role, k.public_key
+FROM namespace_members m LEFT JOIN user_keys k ON k.user_id = m.user_id
+WHERE m.namespace_id = $1 ORDER BY m.user_id
+`
+
+type ListVaultMembersRow struct {
+	UserID    pgtype.UUID
+	Role      string
+	PublicKey []byte
+}
+
+// Every member with the public key a vault key can be sealed to (null when they never set up encryption).
+func (q *Queries) ListVaultMembers(ctx context.Context, namespaceID pgtype.UUID) ([]ListVaultMembersRow, error) {
+	rows, err := q.db.Query(ctx, listVaultMembers, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVaultMembersRow
+	for rows.Next() {
+		var i ListVaultMembersRow
+		if err := rows.Scan(&i.UserID, &i.Role, &i.PublicKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockNamespaceEpoch = `-- name: LockNamespaceEpoch :one
+SELECT key_epoch FROM namespaces WHERE id = $1 FOR SHARE
+`
+
+// Read the epoch and block a rotation until the transaction ends.
+func (q *Queries) LockNamespaceEpoch(ctx context.Context, id pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, lockNamespaceEpoch, id)
+	var key_epoch int32
+	err := row.Scan(&key_epoch)
+	return key_epoch, err
+}
+
 const updatePassphraseWrap = `-- name: UpdatePassphraseWrap :execrows
 UPDATE user_keys SET encrypted_private_key = $1, kdf_salt = $2,
     kdf_params = $3::jsonb, updated_at = now()
@@ -204,18 +297,24 @@ func (q *Queries) UpdatePassphraseWrap(ctx context.Context, arg UpdatePassphrase
 }
 
 const upsertNamespaceKey = `-- name: UpsertNamespaceKey :exec
-INSERT INTO namespace_keys (namespace_id, user_id, wrapped_key)
-VALUES ($1, $2, $3)
-ON CONFLICT (namespace_id, user_id) DO UPDATE SET wrapped_key = EXCLUDED.wrapped_key
+INSERT INTO namespace_keys (namespace_id, user_id, epoch, wrapped_key)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (namespace_id, user_id, epoch) DO UPDATE SET wrapped_key = EXCLUDED.wrapped_key
 `
 
 type UpsertNamespaceKeyParams struct {
 	NamespaceID pgtype.UUID
 	UserID      pgtype.UUID
+	Epoch       int32
 	WrappedKey  []byte
 }
 
 func (q *Queries) UpsertNamespaceKey(ctx context.Context, arg UpsertNamespaceKeyParams) error {
-	_, err := q.db.Exec(ctx, upsertNamespaceKey, arg.NamespaceID, arg.UserID, arg.WrappedKey)
+	_, err := q.db.Exec(ctx, upsertNamespaceKey,
+		arg.NamespaceID,
+		arg.UserID,
+		arg.Epoch,
+		arg.WrappedKey,
+	)
 	return err
 }

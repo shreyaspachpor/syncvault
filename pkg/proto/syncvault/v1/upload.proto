@@ -50,6 +50,8 @@ message StartUploadRequest {
   int64 size = 6;
   repeated ChunkRef chunks = 7;
   string idempotency_key = 8;
+  // Vaults only: the key epoch the chunks were encrypted under; it must be the vault's current epoch (ADR 0012).
+  uint32 key_epoch = 9;
 }
 
 message StartUploadResponse {

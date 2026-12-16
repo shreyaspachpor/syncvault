@@ -71,6 +71,11 @@ func precondition(msg string) error {
 	return connect.NewError(connect.CodeFailedPrecondition, errors.New(msg))
 }
 
+func staleEpoch() error {
+	return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH,
+		"the vault key was rotated; fetch the new key and upload again")
+}
+
 // validateChunks checks every ChunkRef and that the sizes add up to the file size.
 // In an encrypted namespace (a vault) the client encrypts before uploading and never compresses, so a chunk is
 // stored raw at its plaintext size plus the cipher overhead; the server cannot check more than that.
@@ -249,9 +254,17 @@ func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUpload
 		return nil, err
 	}
 	p.NamespaceID = a.NamespaceID
-	encrypted, err := s.q.IsNamespaceEncrypted(ctx, a.NamespaceID)
+	ep, err := s.q.GetNamespaceEpoch(ctx, a.NamespaceID)
 	if err != nil {
 		return nil, err
+	}
+	encrypted := ep.Encrypted
+	if encrypted {
+		// A client that has not seen the latest rotation must fetch the new key first (ADR 0012).
+		if int64(m.GetKeyEpoch()) != int64(ep.KeyEpoch) {
+			return nil, staleEpoch()
+		}
+		p.KeyEpoch = ep.KeyEpoch
 	}
 	refs, err := validateChunks(m.GetChunks(), m.GetSize(), encrypted)
 	if err != nil {

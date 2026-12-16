@@ -72,9 +72,9 @@ func (q *Queries) AddUsedBytes(ctx context.Context, arg AddUsedBytesParams) (boo
 }
 
 const createUploadSession = `-- name: CreateUploadSession :one
-INSERT INTO upload_sessions (namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, expires_at)
+INSERT INTO upload_sessions (namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, key_epoch, expires_at)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9, now() + interval '24 hours')
+        $6, $7, $8, $9, $10, now() + interval '24 hours')
 RETURNING id, expires_at
 `
 
@@ -88,6 +88,7 @@ type CreateUploadSessionParams struct {
 	BaseVersion int64
 	Size        int64
 	ChunkList   []byte
+	KeyEpoch    int32
 }
 
 type CreateUploadSessionRow struct {
@@ -106,6 +107,7 @@ func (q *Queries) CreateUploadSession(ctx context.Context, arg CreateUploadSessi
 		arg.BaseVersion,
 		arg.Size,
 		arg.ChunkList,
+		arg.KeyEpoch,
 	)
 	var i CreateUploadSessionRow
 	err := row.Scan(&i.ID, &i.ExpiresAt)
@@ -175,7 +177,7 @@ func (q *Queries) GetDeviceName(ctx context.Context, id pgtype.UUID) (string, er
 }
 
 const getUploadSession = `-- name: GetUploadSession :one
-SELECT id, namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, status, result, expires_at, created_at FROM upload_sessions WHERE id = $1 AND user_id = $2
+SELECT id, namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, status, result, expires_at, created_at, key_epoch FROM upload_sessions WHERE id = $1 AND user_id = $2
 `
 
 type GetUploadSessionParams struct {
@@ -201,6 +203,7 @@ func (q *Queries) GetUploadSession(ctx context.Context, arg GetUploadSessionPara
 		&i.Result,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.KeyEpoch,
 	)
 	return i, err
 }
@@ -286,7 +289,7 @@ func (q *Queries) LockRecordedChunks(ctx context.Context, arg LockRecordedChunks
 }
 
 const lockUploadSession = `-- name: LockUploadSession :one
-SELECT id, namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, status, result, expires_at, created_at FROM upload_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, namespace_id, user_id, device_id, file_id, parent_id, name, base_version, size, chunk_list, status, result, expires_at, created_at, key_epoch FROM upload_sessions WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockUploadSessionParams struct {
@@ -312,6 +315,7 @@ func (q *Queries) LockUploadSession(ctx context.Context, arg LockUploadSessionPa
 		&i.Result,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.KeyEpoch,
 	)
 	return i, err
 }
