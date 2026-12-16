@@ -251,6 +251,7 @@ The server is the single source of truth: every file has a version number that o
 | Edit committed on an old `base_version` | Saved as `name (conflicted copy from <device> <YYYY-MM-DD HHmm>).ext` next to the original; both sides keep their work |
 | Edit on a file that was deleted elsewhere | The edit wins: the file is restored with the new version |
 | Two moves or renames of the same file | Last commit wins on the path; content is never lost |
+| Folder moves that would form a cycle (A into B on one device, B into A on another) | The first to reach the server wins; the other is dropped with `MOVE_CYCLE` and its device puts the folder back, keeping edits inside |
 | New file whose name is already taken | Saved as a conflicted copy |
 | Folder deleted while it holds unsynced edits | The edited files survive and the folder is recreated around them |
 | Local file changed while a newer server version arrives | The local file becomes a conflicted copy and is uploaded, then the server version is written |
@@ -324,7 +325,7 @@ The API is a set of ConnectRPC services in `pkg/proto/syncvault/v1/*.proto`, gen
 
 - Auth: `Authorization: Bearer <access JWT>`; the JWT carries `user_id` and `device_id`. Access tokens live 15 minutes, refresh tokens 30 days.
 - Sessions: every session is bound to a device row; web sessions receive the refresh token only as an HttpOnly cookie, never in the response body ([ADR 0003](adr/0003-device-bound-sessions.md)).
-- Errors use Connect codes with a machine-readable reason in the error details: `VERSION_CONFLICT` (failed\_precondition), `QUOTA_EXCEEDED` and `RATE_LIMITED` (resource\_exhausted), `CURSOR_EXPIRED` (out\_of\_range), `NAME_INVALID` and `NAME_TAKEN` (invalid\_argument, already\_exists), plus the standard unauthenticated, permission\_denied and not\_found.
+- Errors use Connect codes with a machine-readable reason in the error details: `VERSION_CONFLICT` (failed\_precondition), `QUOTA_EXCEEDED` and `RATE_LIMITED` (resource\_exhausted), `CURSOR_EXPIRED` (out\_of\_range), `NAME_INVALID` and `NAME_TAKEN` (invalid\_argument, already\_exists), `MOVE_CYCLE` (failed\_precondition: a `Move` that would put a folder inside itself), plus the standard unauthenticated, permission\_denied and not\_found.
 - Rate limits: login 5 per minute per IP and email; `StartUpload` 120 per minute per device; public-link downloads 30 per minute per IP.
 - Every mutating RPC accepts an `idempotency_key`; retries with the same key return the original result.
 - Breaking changes go in a new package version (`syncvault.v2`); `buf breaking` runs in CI.
@@ -366,7 +367,7 @@ The client is one Go binary, `syncvault`, that runs as a background daemon with 
 
 - **QUIC transport:** chunk transfers over HTTP/3 with `quic-go` when the server supports it, with automatic fallback to HTTP/2.
 - **Nebula overlay:** the client fetches its Nebula certificate at registration and joins the overlay, so a home server is reachable from anywhere without open ports.
-- **Move CRDT:** offline folder moves on two devices merge without cycles or lost files, following Kleppmann et al.'s replicated-tree move algorithm.
+- **Move CRDT:** offline folder moves on two devices merge without cycles or lost files, following Kleppmann et al.'s replicated-tree move algorithm. The server's commit order is the move order; a `Move` that would put a folder inside its own subtree fails with `MOVE_CYCLE` and the losing device puts the folder back (ADR 0013).
 
 ## Web app (PWA)
 
@@ -586,7 +587,7 @@ Build in this order. A checkpoint is done only when every box below it is ticked
 - [ ] **S1 — QUIC transport:** chunk transfers over HTTP/3 with `quic-go`, fallback to HTTP/2, and a benchmark on a lossy network
 - [ ] **S2 — Nebula private network:** the server issues Nebula certificates at device registration; a lighthouse on a small VM; a home server reachable with no open ports
 - [ ] **S3 — Offline web:** "Available offline" folders stored in OPFS and kept current
-- [ ] **S4 — Move CRDT:** concurrent offline moves converge without cycles; simulator scenarios added
+- [x] **S4 — Move CRDT:** concurrent offline moves converge without cycles; simulator scenarios added
 - [ ] **S5 — Erasure coding:** Reed-Solomon (`klauspost/reedsolomon`) splits chunks across 3 independent S3 backends; any one can be lost without data loss
 - [ ] **S6 — Semantic search:** text extracted from documents, embedded with a local open model, searched with pgvector
 - [ ] **S7 — Flutter app:** Android and iOS app with browsing, upload, camera-roll backup and offline files
