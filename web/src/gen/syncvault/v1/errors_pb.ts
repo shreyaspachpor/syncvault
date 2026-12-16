@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file syncvault/v1/errors.proto.
  */
 export const file_syncvault_v1_errors: GenFile = /*@__PURE__*/
-  fileDesc("ChlzeW5jdmF1bHQvdjEvZXJyb3JzLnByb3RvEgxzeW5jdmF1bHQudjEiOAoLRXJyb3JEZXRhaWwSKQoGcmVhc29uGAEgASgOMhkuc3luY3ZhdWx0LnYxLkVycm9yUmVhc29uKqoCCgtFcnJvclJlYXNvbhIcChhFUlJPUl9SRUFTT05fVU5TUEVDSUZJRUQQABIhCh1FUlJPUl9SRUFTT05fVkVSU0lPTl9DT05GTElDVBABEh8KG0VSUk9SX1JFQVNPTl9RVU9UQV9FWENFRURFRBACEh0KGUVSUk9SX1JFQVNPTl9SQVRFX0xJTUlURUQQAxIfChtFUlJPUl9SRUFTT05fQ1VSU09SX0VYUElSRUQQBBIdChlFUlJPUl9SRUFTT05fTkFNRV9JTlZBTElEEAUSGwoXRVJST1JfUkVBU09OX05BTUVfVEFLRU4QBhIgChxFUlJPUl9SRUFTT05fS0VZU19OT1RfU0VUX1VQEAcSGwoXRVJST1JfUkVBU09OX01PVkVfQ1lDTEUQCEK8AQoQY29tLnN5bmN2YXVsdC52MUILRXJyb3JzUHJvdG9QAVpKZ2l0aHViLmNvbS9zaHJleWFzcGFjaHBvci9zeW5jdmF1bHQvcGtnL3Byb3RvL2dlbi9zeW5jdmF1bHQvdjE7c3luY3ZhdWx0djGiAgNTWFiqAgxTeW5jdmF1bHQuVjHKAgxTeW5jdmF1bHRcVjHiAhhTeW5jdmF1bHRcVjFcR1BCTWV0YWRhdGHqAg1TeW5jdmF1bHQ6OlYxYgZwcm90bzM");
+  fileDesc("ChlzeW5jdmF1bHQvdjEvZXJyb3JzLnByb3RvEgxzeW5jdmF1bHQudjEiOAoLRXJyb3JEZXRhaWwSKQoGcmVhc29uGAEgASgOMhkuc3luY3ZhdWx0LnYxLkVycm9yUmVhc29uKvACCgtFcnJvclJlYXNvbhIcChhFUlJPUl9SRUFTT05fVU5TUEVDSUZJRUQQABIhCh1FUlJPUl9SRUFTT05fVkVSU0lPTl9DT05GTElDVBABEh8KG0VSUk9SX1JFQVNPTl9RVU9UQV9FWENFRURFRBACEh0KGUVSUk9SX1JFQVNPTl9SQVRFX0xJTUlURUQQAxIfChtFUlJPUl9SRUFTT05fQ1VSU09SX0VYUElSRUQQBBIdChlFUlJPUl9SRUFTT05fTkFNRV9JTlZBTElEEAUSGwoXRVJST1JfUkVBU09OX05BTUVfVEFLRU4QBhIgChxFUlJPUl9SRUFTT05fS0VZU19OT1RfU0VUX1VQEAcSIAocRVJST1JfUkVBU09OX1NUQUxFX0tFWV9FUE9DSBAIEiIKHkVSUk9SX1JFQVNPTl9ST1RBVElPTl9SRVFVSVJFRBAJEhsKF0VSUk9SX1JFQVNPTl9NT1ZFX0NZQ0xFEApCvAEKEGNvbS5zeW5jdmF1bHQudjFCC0Vycm9yc1Byb3RvUAFaSmdpdGh1Yi5jb20vc2hyZXlhc3BhY2hwb3Ivc3luY3ZhdWx0L3BrZy9wcm90by9nZW4vc3luY3ZhdWx0L3YxO3N5bmN2YXVsdHYxogIDU1hYqgIMU3luY3ZhdWx0LlYxygIMU3luY3ZhdWx0XFYx4gIYU3luY3ZhdWx0XFYxXEdQQk1ldGFkYXRh6gINU3luY3ZhdWx0OjpWMWIGcHJvdG8z");
 
 /**
  * ErrorDetail is attached to Connect errors so clients can branch on the reason.
@@ -92,11 +92,25 @@ export enum ErrorReason {
   KEYS_NOT_SET_UP = 7,
 
   /**
+   * failed_precondition: the vault key was rotated; fetch the new key and retry (ADR 0012)
+   *
+   * @generated from enum value: ERROR_REASON_STALE_KEY_EPOCH = 8;
+   */
+  STALE_KEY_EPOCH = 8,
+
+  /**
+   * failed_precondition: a member left the vault; rotate its key before uploading (ADR 0012)
+   *
+   * @generated from enum value: ERROR_REASON_ROTATION_REQUIRED = 9;
+   */
+  ROTATION_REQUIRED = 9,
+
+  /**
    * failed_precondition: the move would put a folder inside itself, so it is dropped
    *
-   * @generated from enum value: ERROR_REASON_MOVE_CYCLE = 8;
+   * @generated from enum value: ERROR_REASON_MOVE_CYCLE = 10;
    */
-  MOVE_CYCLE = 8,
+  MOVE_CYCLE = 10,
 }
 
 /**

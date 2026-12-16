@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PASSWORD, signUpWithPassword } from './helpers'
 
@@ -198,4 +199,240 @@ test('create a vault, upload and download encrypted, recover, and share it', asy
     .click()
   await expect(owner.getByText('It is locked.')).toBeHidden()
   void PASSWORD
+})
+
+// Key rotation (ADR 0012): rotate on demand, keep uploading from a tab that has not heard of it, then remove a
+// member, which rotates again.
+test('rotate a vault key, upload from a stale tab, and remove a member', async ({
+  browser,
+  page: owner,
+}) => {
+  test.setTimeout(120_000) // two sign-ups, two Argon2id setups and a dozen transfers
+  await signUpWithPassword(owner)
+  const memberContext = await browser.newContext()
+  const member = await memberContext.newPage()
+  const memberEmail = await signUpWithPassword(member)
+  await setUpEncryption(owner)
+  await setUpEncryption(member)
+
+  await owner.goto('/')
+  await owner.getByRole('button', { name: 'New vault' }).click()
+  await owner.getByLabel('Vault name').fill('Rotating')
+  await owner.getByRole('button', { name: 'Create vault' }).click()
+  await expect(row(owner, 'Rotating').getByText('🔒 Vault')).toBeVisible()
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
+  const upload = async (page: Page, name: string, text: string) => {
+    await page.getByLabel('Upload files').setInputFiles({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(text),
+    })
+    await expect(row(page, name)).toBeVisible({ timeout: 20_000 })
+  }
+  const download = async (page: Page, name: string) => {
+    await row(page, name).getByLabel(`Select ${name}`).check()
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download' }).click(),
+    ])
+    await row(page, name).getByLabel(`Select ${name}`).dispatchEvent('click')
+    return readFileSync((await dl.path())!, 'utf8')
+  }
+  await upload(owner, 'old.txt', `${CANARY} epoch one`)
+
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByLabel('Select Rotating').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = owner.getByRole('dialog')
+  await dialog.getByLabel('Email').fill(memberEmail)
+  await dialog.getByLabel('Role').selectOption('editor')
+  await dialog.getByRole('button', { name: 'Invite' }).click()
+  await expect(
+    dialog.getByRole('listitem', { name: memberEmail }),
+  ).toBeVisible()
+
+  // The member opens the vault, which caches the epoch-1 key in that tab.
+  await member.goto('/shared')
+  await member.getByRole('link', { name: 'Rotating' }).click()
+  expect(await download(member, 'old.txt')).toBe(`${CANARY} epoch one`)
+
+  // The owner rotates on demand.
+  await dialog.getByRole('button', { name: 'Rotate key' }).click()
+  await expect(dialog.getByText(/Key rotated/)).toBeVisible()
+
+  // The member's tab still holds epoch 1: the upload is refused once, then redone under the new key.
+  const puts: Buffer[] = []
+  member.on('request', (r) => {
+    if (r.method() === 'PUT' && r.postDataBuffer())
+      puts.push(r.postDataBuffer()!)
+  })
+  await upload(member, 'fresh.txt', `${CANARY} epoch two`)
+  expect(puts.length).toBeGreaterThan(0)
+  for (const p of puts) expect(p.includes(CANARY)).toBe(false)
+  expect(await download(member, 'old.txt')).toBe(`${CANARY} epoch one`)
+  expect(await download(member, 'fresh.txt')).toBe(`${CANARY} epoch two`)
+
+  // The owner (who rotated, so is current) reads both; a reload of the owner's tab gets every epoch's key.
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  expect(await download(owner, 'old.txt')).toBe(`${CANARY} epoch one`)
+  expect(await download(owner, 'fresh.txt')).toBe(`${CANARY} epoch two`)
+
+  // Removing the member rotates again; the owner keeps working and the member loses the vault.
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByLabel('Select Rotating').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  await owner
+    .getByRole('dialog')
+    .getByRole('button', { name: `Remove ${memberEmail}` })
+    .click()
+  await expect(
+    owner.getByRole('dialog').getByRole('listitem', { name: memberEmail }),
+  ).toBeHidden()
+  await owner.getByRole('dialog').getByRole('button', { name: 'Done' }).click()
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
+  await expect(row(owner, 'old.txt')).toBeVisible()
+  await upload(owner, 'after.txt', `${CANARY} epoch three`)
+  expect(await download(owner, 'after.txt')).toBe(`${CANARY} epoch three`)
+  expect(await download(owner, 'old.txt')).toBe(`${CANARY} epoch one`)
+  await member.goto('/shared')
+  await expect(member.getByRole('link', { name: 'Rotating' })).toBeHidden()
+
+  // Invite the member again, then remove them from another session without rotating (as a crashed client or
+  // a member leaving would): the server refuses uploads until someone rotates, and the web app does it itself.
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByLabel('Select Rotating').check()
+  await owner.getByRole('button', { name: 'Share', exact: true }).click()
+  const again = owner.getByRole('dialog')
+  await again.getByLabel('Email').fill(memberEmail)
+  await again.getByLabel('Role').selectOption('editor')
+  await again.getByRole('button', { name: 'Invite' }).click()
+  await expect(again.getByRole('listitem', { name: memberEmail })).toBeVisible()
+  await again.getByRole('button', { name: 'Done' }).click()
+  await owner.goto('/')
+  await row(owner, 'Rotating').getByRole('link', { name: 'Rotating' }).click()
+  await expect(owner.getByText(/End-to-end encrypted vault/)).toBeVisible()
+  await expect(row(owner, 'old.txt')).toBeVisible()
+
+  const other = await owner.context().newPage()
+  await other.goto('/')
+  await expect(row(other, 'Rotating')).toBeVisible()
+  const ns = await other.evaluate(async (memberEmail) => {
+    const api = await import('/src/api.ts')
+    const folder = (await api.shares.listSharedWithMe({})).folders.find(
+      (f) => f.mountName === 'Rotating',
+    )!
+    const m = (
+      await api.shares.listMembers({ namespaceId: folder.namespaceId })
+    ).members.find((m) => m.email === memberEmail)!
+    await api.shares.removeMember({
+      namespaceId: folder.namespaceId,
+      userId: m.userId,
+    })
+    return folder.namespaceId
+  }, memberEmail)
+  await other.close()
+
+  await upload(owner, 'auto.txt', `${CANARY} epoch five`)
+  expect(await download(owner, 'auto.txt')).toBe(`${CANARY} epoch five`)
+  const state = await owner.evaluate(async (ns) => {
+    const api = await import('/src/api.ts')
+    const k = await api.keys.getNamespaceKey({ namespaceId: ns })
+    return { epoch: k.keyEpoch, required: k.rotationRequired }
+  }, ns)
+  expect(state).toEqual({ epoch: 4, required: false })
+})
+
+// CP11 gap: big vault files stream to a file chosen with showSaveFilePicker instead of being held in memory.
+// Playwright cannot drive the native picker, so a stand-in handle records what the page writes; the decrypt
+// pipeline, ordering and integrity checks are the real ones. The picker UI itself is not covered.
+test('a multi-chunk vault file streams to a picked file, byte-identical', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await signUpWithPassword(page)
+  await setUpEncryption(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New vault' }).click()
+  await page.getByLabel('Vault name').fill('Big')
+  await page.getByRole('button', { name: 'Create vault' }).click()
+  await row(page, 'Big').getByRole('link', { name: 'Big' }).click()
+  // Wait for the vault page itself, or the file can land on the outgoing page's input and be dropped.
+  await expect(page.getByText(/End-to-end encrypted vault/)).toBeVisible()
+
+  const big = randomBytes(9 << 20) // several chunks
+  await page.getByLabel('Upload files').setInputFiles({
+    name: 'big.bin',
+    mimeType: 'application/octet-stream',
+    buffer: big,
+  })
+  await expect(row(page, 'big.bin')).toBeVisible({ timeout: 60_000 })
+
+  await page.evaluate(async () => {
+    const dl = await import('/src/upload/download.ts')
+    dl.limits.streamMin = 1 // stream every vault file
+    const w = window as unknown as Record<string, unknown>
+    w.__saved = { name: '', sizes: [] as number[], closed: false, hash: null }
+    const hasher: Uint8Array[] = []
+    w.showSaveFilePicker = async ({
+      suggestedName,
+    }: {
+      suggestedName: string
+    }) => {
+      const saved = w.__saved as {
+        name: string
+        sizes: number[]
+        closed: boolean
+      }
+      saved.name = suggestedName
+      return {
+        createWritable: async () => ({
+          write: async (d: Uint8Array) => {
+            saved.sizes.push(d.length)
+            hasher.push(d.slice())
+          },
+          close: async () => {
+            saved.closed = true
+            const all = new Blob(hasher as BlobPart[])
+            const digest = await crypto.subtle.digest(
+              'SHA-256',
+              await all.arrayBuffer(),
+            )
+            ;(saved as Record<string, unknown>).hash = Array.from(
+              new Uint8Array(digest),
+              (b) => b.toString(16).padStart(2, '0'),
+            ).join('')
+          },
+          abort: async () => {},
+        }),
+      }
+    }
+  })
+
+  await row(page, 'big.bin').getByLabel('Select big.bin').check()
+  await page.getByRole('button', { name: 'Download' }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __saved: { closed: boolean } }).__saved
+            .closed,
+      ),
+    )
+    .toBe(true)
+  const saved = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __saved: { name: string; sizes: number[]; hash: string }
+        }
+      ).__saved,
+  )
+  expect(saved.name).toBe('big.bin')
+  expect(saved.sizes.length).toBeGreaterThan(1)
+  expect(saved.sizes.reduce((a, b) => a + b, 0)).toBe(big.length)
+  expect(saved.hash).toBe(createHash('sha256').update(big).digest('hex'))
 })

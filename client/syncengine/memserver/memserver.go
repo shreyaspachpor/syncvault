@@ -16,6 +16,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/shreyaspachpor/syncvault/pkg/apierr"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/crypto"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
@@ -34,7 +35,39 @@ const Namespace = "ns"
 func (s *Server) SetVault(key crypto.Key) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.vault = &key
+	s.vault = []crypto.Key{key}
+}
+
+// RotateVault starts the next key epoch with key (ADR 0012): uploads under an older epoch are refused, and
+// chunks under any epoch's key are valid.
+func (s *Server) RotateVault(key crypto.Key) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.vault = append(s.vault, key)
+	s.rotationRequired = false
+}
+
+// MemberLeft models a member leaving the vault: held are the keys they had. Uploads are refused until the key is
+// rotated, and the model reports (Violations) any chunk committed afterwards that one of those keys opens.
+func (s *Server) MemberLeft(held []crypto.Key) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rotationRequired = true
+	s.leaked = append(s.leaked, held...)
+}
+
+// RotationRequired reports whether a member left and nobody has rotated since.
+func (s *Server) RotationRequired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rotationRequired
+}
+
+// Epoch is the vault's current key epoch (0 when the namespace is not a vault).
+func (s *Server) Epoch() uint32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return uint32(len(s.vault)) //nolint:gosec // a handful
 }
 
 // Violations lists the vault rules broken by what clients stored; empty for a correct client.
@@ -72,8 +105,10 @@ type Server struct {
 	Puts     int // chunk PUTs, for delta checks
 	Cycles   int // Moves dropped for MOVE_CYCLE
 
-	vault      *crypto.Key // set: the namespace is an encrypted vault and the model enforces the server's vault rules
-	violations []string    // what a vault client got wrong, for the simulator to report
+	vault            []crypto.Key // set: the namespace is an encrypted vault (one key per epoch) and the model enforces the server's vault rules
+	rotationRequired bool         // a member left and nobody has rotated yet
+	leaked           []crypto.Key // keys held by members who left
+	violations       []string     // what a vault client got wrong, for the simulator to report
 }
 
 type file struct {
@@ -300,6 +335,12 @@ func (a *API) StartUpload(_ context.Context, m *v1.StartUploadRequest) (*v1.Star
 		return nil, notFound()
 	}
 	if a.s.vault != nil {
+		if a.s.rotationRequired {
+			return nil, apierr.New(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_ROTATION_REQUIRED, "a member left")
+		}
+		if m.GetKeyEpoch() != uint32(len(a.s.vault)) { //nolint:gosec // a handful
+			return nil, apierr.New(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH, "the vault key was rotated")
+		}
 		for _, c := range m.GetChunks() {
 			if c.GetEncoding() != "raw" || c.GetStoredSize() != c.GetSize()+crypto.Overhead {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("vault chunks must be raw ciphertext"))
@@ -349,8 +390,21 @@ func (a *API) CommitUpload(_ context.Context, id string) (*v1.CommitUploadRespon
 		return sess.result, nil
 	}
 	m := sess.req
+	if a.s.vault != nil && a.s.rotationRequired {
+		return nil, apierr.New(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_ROTATION_REQUIRED, "a member left")
+	}
+	if a.s.vault != nil && m.GetKeyEpoch() != uint32(len(a.s.vault)) { //nolint:gosec // a handful
+		return nil, apierr.New(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH, "the vault key was rotated")
+	}
 	if len(a.s.missing(m.GetChunks())) > 0 {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("chunks missing"))
+	}
+	for _, c := range m.GetChunks() { // nothing committed from now on may open under a key a departed member holds
+		for _, k := range a.s.leaked {
+			if _, err := crypto.DecryptChunk(k, a.s.blobs[c.GetHash()], []byte(Namespace)); err == nil {
+				a.s.violations = append(a.s.violations, "chunk "+c.GetHash()+" committed after a member left opens under their key")
+			}
+		}
 	}
 	conflictCopy := func(parentID, name string) *file {
 		for n := 1; ; n++ {
@@ -446,12 +500,18 @@ func (a *API) PutBlob(_ context.Context, url string, headers map[string]string, 
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
 	h := strings.TrimPrefix(url, "blob://")
-	if k := a.s.vault; k != nil {
-		plain, err := crypto.DecryptChunk(*k, body, []byte(Namespace))
+	if a.s.vault != nil {
+		ok, valid := false, false // valid ciphertext under some epoch / and named by its keyed ID under that epoch
+		for _, k := range a.s.vault {
+			if plain, err := crypto.DecryptChunk(k, body, []byte(Namespace)); err == nil {
+				ok = true
+				valid = valid || crypto.ChunkID(k, plain).String() == h
+			}
+		}
 		switch {
-		case err != nil:
+		case !ok:
 			a.s.violations = append(a.s.violations, "chunk "+h+" is not valid ciphertext")
-		case crypto.ChunkID(*k, plain).String() != h:
+		case !valid:
 			a.s.violations = append(a.s.violations, "chunk "+h+" is not named by its keyed ID")
 		}
 	}

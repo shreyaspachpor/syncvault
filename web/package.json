@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "e2e": "playwright test",
     "test:wasm": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test src/chunker/golden.test.mjs src/chunker/zstd.test.mjs",
-    "test:crypto": "node --test src/crypto/interop.test.mjs"
+    "test:crypto": "node --test src/crypto/interop.test.mjs",
+    "test:stream": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test src/upload/ordered.test.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",

@@ -164,11 +164,11 @@ func (s *Service) share(ctx context.Context, id auth.Identity, m *v1.ShareFolder
 		if ma.Role != "owner" {
 			return nil, ownerOnly()
 		}
-		if err := s.requireVaultKeys(ctx, ns, invites); err != nil {
-			return nil, err
-		}
 		err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 			if err := files.LockTrees(ctx, q, roots(invites)...); err != nil {
+				return err
+			}
+			if err := requireVaultKeys(ctx, q, ns, invites); err != nil {
 				return err
 			}
 			return s.addMembers(ctx, q, c, ns, f.Name, me.DisplayName, invites, id.DeviceID)
@@ -549,6 +549,10 @@ func (s *Service) remove(ctx context.Context, ns, user, device pgtype.UUID) erro
 		if err := q.DeleteNamespaceKey(ctx, db.DeleteNamespaceKeyParams{NamespaceID: ns, UserID: user}); err != nil { // no more key for them; see ADR 0010 on revocation
 			return err
 		}
+		// Owes a rotation: uploads to a vault are refused until a member's client rotates its key (ADR 0012).
+		if err := q.MarkRotationRequired(ctx, ns); err != nil {
+			return err
+		}
 		mounts, err := q.DeleteMounts(ctx, db.DeleteMountsParams{RootNamespaceID: root, MountNamespaceID: ns})
 		if err != nil {
 			return err
@@ -583,19 +587,32 @@ func (s *Service) ListSharedWithMe(ctx context.Context, _ *connect.Request[v1.Li
 	return connect.NewResponse(out), nil
 }
 
-// requireVaultKeys makes sure every invitee to an encrypted namespace already has the vault key sealed to them
-// (KeyService.PutNamespaceKeys), because the server can never seal it itself.
-func (s *Service) requireVaultKeys(ctx context.Context, ns pgtype.UUID, invites []invitee) error {
-	if enc, err := s.q.IsNamespaceEncrypted(ctx, ns); err != nil || !enc {
+// requireVaultKeys makes sure every invitee to an encrypted namespace already has the vault key sealed to them at
+// the current epoch (KeyService.PutNamespaceKeys), because the server can never seal it itself. The epoch is read
+// under FOR SHARE, the lock RotateNamespaceKey needs exclusively: either this invite commits first and the
+// rotation then has to seal to the new member too, or the rotation commits first and this fails with
+// STALE_KEY_EPOCH so the inviting client seals the new key and retries (ADR 0012).
+func requireVaultKeys(ctx context.Context, q *db.Queries, ns pgtype.UUID, invites []invitee) error {
+	if enc, err := q.IsNamespaceEncrypted(ctx, ns); err != nil || !enc {
+		return err
+	}
+	if _, err := q.LockNamespaceEpoch(ctx, ns); err != nil {
 		return err
 	}
 	for _, inv := range invites {
-		if ok, err := s.q.HasNamespaceKey(ctx, db.HasNamespaceKeyParams{NamespaceID: ns, UserID: inv.id}); err != nil {
+		if ok, err := q.HasNamespaceKey(ctx, db.HasNamespaceKeyParams{NamespaceID: ns, UserID: inv.id}); err != nil {
 			return err
-		} else if !ok {
-			return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP,
-				"seal the vault key to every invitee first (they need encryption set up)")
+		} else if ok {
+			continue
 		}
+		if old, err := q.ListMemberKeys(ctx, db.ListMemberKeysParams{NamespaceID: ns, UserID: inv.id}); err != nil {
+			return err
+		} else if len(old) > 0 { // keys for older epochs only: the vault was rotated since they were sealed
+			return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_STALE_KEY_EPOCH,
+				"the vault key was rotated; seal the new key to every invitee and invite again")
+		}
+		return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP,
+			"seal the vault key to every invitee first (they need encryption set up)")
 	}
 	return nil
 }

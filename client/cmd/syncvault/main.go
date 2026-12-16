@@ -29,6 +29,8 @@ commands:
   keys setup|unlock|lock|passphrase                   end-to-end encryption keys (passphrase and recovery key)
   vault create <name>                                 create an encrypted vault folder
   vault share <name> <email> [--role editor|viewer]   share a vault you own with another account
+  vault rotate <name>                                 new encryption key for new files (owner or editor)
+  vault remove <name> <email>                         remove a member and rotate the key (owner)
   logout                                              revoke this device; files stay on disk
 `
 
@@ -115,7 +117,7 @@ func normaliseServer(s string) (string, error) {
 type config struct {
 	Server        string `json:"server"`
 	Root          string `json:"root"`
-	BandwidthKBps int    `json:"bandwidth_kbps"` // 0 = unlimited; read by the engine
+	BandwidthKBps int    `json:"bandwidth_kbps"` // KiB/s per direction, 0 = unlimited; applied live by the daemon
 	LaunchAtLogin bool   `json:"launch_at_login"`
 }
 

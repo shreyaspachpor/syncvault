@@ -121,6 +121,17 @@ func (q *Queries) DeleteChunks(ctx context.Context, arg DeleteChunksParams) (Del
 	return i, err
 }
 
+const getGCCursor = `-- name: GetGCCursor :one
+SELECT COALESCE((SELECT position FROM gc_cursors WHERE name = $1), '')::text
+`
+
+func (q *Queries) GetGCCursor(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, getGCCursor, name)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockChunks = `-- name: LockChunks :exec
 SELECT 1 FROM chunks c
 JOIN (SELECT unnest($1::uuid[]) AS namespace_id, unnest($2::text[]) AS hash) k
@@ -234,15 +245,22 @@ func (q *Queries) RepairChunkRefs(ctx context.Context, arg RepairChunkRefsParams
 	return column_1, err
 }
 
-const scrubSample = `-- name: ScrubSample :many
+const scrubBatch = `-- name: ScrubBatch :many
 SELECT c.namespace_id, c.hash, c.storage_key, c.size, c.encoding
 FROM chunks c JOIN namespaces n ON n.id = c.namespace_id
-WHERE c.ref_count > 0 AND NOT n.encrypted
-ORDER BY random()
-LIMIT $1
+WHERE (c.namespace_id, c.hash) > ($1::uuid, $2::text)
+  AND c.ref_count > 0 AND NOT n.encrypted
+ORDER BY c.namespace_id, c.hash
+LIMIT $3
 `
 
-type ScrubSampleRow struct {
+type ScrubBatchParams struct {
+	AfterNamespace pgtype.UUID
+	AfterHash      string
+	Sample         int32
+}
+
+type ScrubBatchRow struct {
 	NamespaceID pgtype.UUID
 	Hash        string
 	StorageKey  string
@@ -250,16 +268,17 @@ type ScrubSampleRow struct {
 	Encoding    string
 }
 
-// A random sample of live chunks. Encrypted namespaces are skipped: their hashes are keyed (CP11).
-func (q *Queries) ScrubSample(ctx context.Context, sample int32) ([]ScrubSampleRow, error) {
-	rows, err := q.db.Query(ctx, scrubSample, sample)
+// The next live chunks after the cursor in primary-key order (no sort, no random()). Encrypted namespaces are
+// skipped: their hashes are keyed (CP11).
+func (q *Queries) ScrubBatch(ctx context.Context, arg ScrubBatchParams) ([]ScrubBatchRow, error) {
+	rows, err := q.db.Query(ctx, scrubBatch, arg.AfterNamespace, arg.AfterHash, arg.Sample)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ScrubSampleRow
+	var items []ScrubBatchRow
 	for rows.Next() {
-		var i ScrubSampleRow
+		var i ScrubBatchRow
 		if err := rows.Scan(
 			&i.NamespaceID,
 			&i.Hash,
@@ -275,6 +294,21 @@ func (q *Queries) ScrubSample(ctx context.Context, sample int32) ([]ScrubSampleR
 		return nil, err
 	}
 	return items, nil
+}
+
+const setGCCursor = `-- name: SetGCCursor :exec
+INSERT INTO gc_cursors (name, position) VALUES ($1, $2)
+ON CONFLICT (name) DO UPDATE SET position = EXCLUDED.position, updated_at = now()
+`
+
+type SetGCCursorParams struct {
+	Name     string
+	Position string
+}
+
+func (q *Queries) SetGCCursor(ctx context.Context, arg SetGCCursorParams) error {
+	_, err := q.db.Exec(ctx, setGCCursor, arg.Name, arg.Position)
+	return err
 }
 
 const storedChunkKeys = `-- name: StoredChunkKeys :many

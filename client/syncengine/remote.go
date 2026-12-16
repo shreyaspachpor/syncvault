@@ -449,11 +449,11 @@ func (e *Engine) download(ctx context.Context, id, p string) error {
 			reuse[c.Hash] = c
 		}
 	case statErr == nil:
-		_, h, err := e.hashFile(dst)
+		h, same, err := e.sameContent(dst, f.GetContentHash())
 		if err != nil {
 			return err
 		}
-		if h.String() == f.GetContentHash() { // same bytes already here
+		if same { // same bytes already here
 			if err := e.lockFile(p); err != nil {
 				return err
 			}
@@ -533,7 +533,7 @@ func (e *Engine) fetch(ctx context.Context, plan *v1.GetDownloadPlanResponse, tm
 		var data []byte
 		if loc, ok := reuse[c.GetHash()]; ok && old != nil {
 			buf := make([]byte, loc.Length)
-			if _, err := old.ReadAt(buf, loc.Offset); (err == nil || errors.Is(err, io.EOF)) && e.chunkID(buf) == want {
+			if _, err := old.ReadAt(buf, loc.Offset); (err == nil || errors.Is(err, io.EOF)) && e.hasID(buf, want) {
 				data = buf
 			}
 		}
@@ -542,10 +542,10 @@ func (e *Engine) fetch(ctx context.Context, plan *v1.GetDownloadPlanResponse, tm
 			if err := e.retry(ctx, func() (err error) { raw, err = e.api.GetBlob(ctx, c.GetUrl()); return err }); err != nil {
 				return err
 			}
-			if data, err = e.decode(raw, c.GetEncoding()); err != nil {
+			if data, err = e.decode(ctx, raw, c.GetEncoding()); err != nil {
 				return err
 			}
-			if int64(len(data)) != c.GetLength() || e.chunkID(data) != want {
+			if int64(len(data)) != c.GetLength() || !e.hasID(data, want) {
 				return fmt.Errorf("chunk %s failed verification", c.GetHash())
 			}
 		}

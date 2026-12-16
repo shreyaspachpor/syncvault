@@ -94,6 +94,12 @@ type FileVersion struct {
 	CreatedAt       pgtype.Timestamptz
 }
 
+type GcCursor struct {
+	Name      string
+	Position  string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type IdempotencyKey struct {
 	UserID    pgtype.UUID
 	Key       string
@@ -103,11 +109,13 @@ type IdempotencyKey struct {
 }
 
 type Namespace struct {
-	ID        pgtype.UUID
-	Kind      string
-	OwnerID   pgtype.UUID
-	Encrypted bool
-	CreatedAt pgtype.Timestamptz
+	ID               pgtype.UUID
+	Kind             string
+	OwnerID          pgtype.UUID
+	Encrypted        bool
+	CreatedAt        pgtype.Timestamptz
+	KeyEpoch         int32
+	RotationRequired bool
 }
 
 type NamespaceKey struct {
@@ -115,6 +123,7 @@ type NamespaceKey struct {
 	UserID      pgtype.UUID
 	WrappedKey  []byte
 	CreatedAt   pgtype.Timestamptz
+	Epoch       int32
 }
 
 type NamespaceMember struct {
@@ -181,6 +190,7 @@ type UploadSession struct {
 	Result      []byte
 	ExpiresAt   pgtype.Timestamptz
 	CreatedAt   pgtype.Timestamptz
+	KeyEpoch    int32
 }
 
 type User struct {

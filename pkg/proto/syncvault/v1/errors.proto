@@ -12,7 +12,9 @@ enum ErrorReason {
   ERROR_REASON_NAME_INVALID = 5; // invalid_argument
   ERROR_REASON_NAME_TAKEN = 6; // already_exists
   ERROR_REASON_KEYS_NOT_SET_UP = 7; // failed_precondition: an invitee has no encryption keys yet
-  ERROR_REASON_MOVE_CYCLE = 8; // failed_precondition: the move would put a folder inside itself, so it is dropped
+  ERROR_REASON_STALE_KEY_EPOCH = 8; // failed_precondition: the vault key was rotated; fetch the new key and retry (ADR 0012)
+  ERROR_REASON_ROTATION_REQUIRED = 9; // failed_precondition: a member left the vault; rotate its key before uploading (ADR 0012)
+  ERROR_REASON_MOVE_CYCLE = 10; // failed_precondition: the move would put a folder inside itself, so it is dropped
 }
 
 // ErrorDetail is attached to Connect errors so clients can branch on the reason.

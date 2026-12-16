@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { errorText, queryClient, shares, useSession } from '../api'
-import { grantAccess } from '../crypto/keys'
+import { errorText, queryClient, reasonOf, shares, useSession } from '../api'
+import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
+import { grantAccess, removeVaultMember, rotateVault } from '../crypto/keys'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { SharedFolder } from '../gen/syncvault/v1/share_pb'
 import {
@@ -48,12 +49,20 @@ export default function ShareDialog({
   const invite = useMutation({
     mutationFn: async () => {
       // A vault's key is sealed to the invitee in this browser first; the server can't do it.
-      if (share?.encrypted) await grantAccess(ns, email.trim())
-      return shares.shareFolder({
-        folderId: folder.id,
-        invites: [{ email: email.trim(), role }],
-        idempotencyKey: crypto.randomUUID(),
-      })
+      for (let attempt = 0; ; attempt++) {
+        if (share?.encrypted) await grantAccess(ns, email.trim())
+        try {
+          return await shares.shareFolder({
+            folderId: folder.id,
+            invites: [{ email: email.trim(), role }],
+            idempotencyKey: crypto.randomUUID(),
+          })
+        } catch (e) {
+          // The key was rotated between sealing and inviting: seal the new key and invite again.
+          if (attempt >= 3 || reasonOf(e) !== ErrorReason.STALE_KEY_EPOCH)
+            throw e
+        }
+      }
     },
     onSuccess: (res) => {
       setCreated(res.namespaceId)
@@ -66,11 +75,15 @@ export default function ShareDialog({
       shares.updateMemberRole({ namespaceId: ns, ...m }),
     onSuccess: refresh,
   })
+  // Removing someone from a vault also rotates its key, so they cannot decrypt anything uploaded afterwards.
   const remove = useMutation({
-    mutationFn: (userId: string) =>
-      shares.removeMember({ namespaceId: ns, userId }),
+    mutationFn: async (userId: string) => {
+      if (share?.encrypted) await removeVaultMember(ns, userId)
+      else await shares.removeMember({ namespaceId: ns, userId })
+    },
     onSuccess: refresh,
   })
+  const rotate = useMutation({ mutationFn: () => rotateVault(ns) })
   const leave = useMutation({
     mutationFn: () => shares.leaveShare({ namespaceId: ns }),
     onSuccess: () => {
@@ -79,7 +92,8 @@ export default function ShareDialog({
       navigate('/')
     },
   })
-  const err = invite.error ?? change.error ?? remove.error ?? leave.error
+  const err =
+    invite.error ?? change.error ?? remove.error ?? leave.error ?? rotate.error
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -92,8 +106,9 @@ export default function ShareDialog({
         <p className="mb-3 text-sm">
           🔒 This is an encrypted vault. Invitees must have set up encryption
           (Settings) first; the vault key is sealed to them here, in your
-          browser. Removing someone stops their access to the server copy, but
-          cannot take back what they have already decrypted.
+          browser. Removing someone also rotates the vault key, so they cannot
+          read files added afterwards. Files they could already open stay
+          readable to them: that cannot be taken back.
         </p>
       )}
       {owner && (
@@ -186,6 +201,26 @@ export default function ShareDialog({
       <ErrorText>
         {(err && errorText(err)) || (members.error && errorText(members.error))}
       </ErrorText>
+      {share?.encrypted &&
+        (share.role === 'owner' || share.role === 'editor') && (
+          <div className="mb-3 text-sm">
+            <button
+              className={secondary}
+              disabled={rotate.isPending}
+              onClick={() => rotate.mutate()}
+            >
+              Rotate key
+            </button>
+            {rotate.isSuccess && (
+              <span
+                role="status"
+                className="ml-2 text-green-700 dark:text-green-400"
+              >
+                Key rotated: new files use a new key.
+              </span>
+            )}
+          </div>
+        )}
       <div className="flex justify-end gap-2">
         {!owner && (
           <button

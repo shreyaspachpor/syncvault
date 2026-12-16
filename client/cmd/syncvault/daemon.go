@@ -67,9 +67,11 @@ func start(c command, dir string, out io.Writer) error {
 	defer func() { _ = rot.Close() }()
 
 	host, _ := os.Hostname()
+	chunks := api.New(cfg.Server, ts) // every engine's chunk transfers go through this client's limiter
+	chunks.SetBandwidth(cfg.BandwidthKBps)
 	d, err := syncengine.NewSyncer(
 		syncengine.Config{Root: cfg.Root, StateDir: dir, DeviceID: ts.DeviceID(), ServerURL: cfg.Server, DeviceName: host},
-		syncengine.Deps{TokenSource: ts, Logger: log, Vaults: &vault.Manager{Server: api.New(cfg.Server, ts), Store: vault.OSStore{Server: cfg.Server}}},
+		syncengine.Deps{TokenSource: ts, API: chunks, Logger: log, Vaults: &vault.Manager{Server: api.New(cfg.Server, ts), Store: vault.OSStore{Server: cfg.Server}}},
 	)
 	if err != nil {
 		return err
@@ -130,11 +132,11 @@ func start(c command, dir string, out io.Writer) error {
 				return saveConfig(dir, cfg)
 			},
 			BandwidthKBps: cfg.BandwidthKBps,
-			// shortcut: the limit is only saved; transfers are not throttled yet. Add a throttled transport in CP9.
 			SetBandwidth: func(kbps int) {
 				mu.Lock()
 				defer mu.Unlock()
 				cfg.BandwidthKBps = kbps
+				chunks.SetBandwidth(kbps)
 				_ = saveConfig(dir, cfg)
 			},
 			Quit: cancel,

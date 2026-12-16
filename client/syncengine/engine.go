@@ -26,7 +26,6 @@ import (
 	"github.com/shreyaspachpor/syncvault/client/internal/logging"
 	"github.com/shreyaspachpor/syncvault/client/internal/watcher"
 	"github.com/shreyaspachpor/syncvault/client/localdb"
-	"github.com/shreyaspachpor/syncvault/pkg/crypto"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
 
@@ -89,9 +88,14 @@ type Deps struct {
 	Vaults VaultKeys
 }
 
-// VaultKeys finds a vault's key. It fails while the user's private key is not unlocked on this computer.
+// VaultKeys finds a vault's keys. It fails while the user's private key is not unlocked on this computer.
 type VaultKeys interface {
-	VaultKey(ctx context.Context, namespace string) (crypto.Key, error)
+	VaultKeys(ctx context.Context, namespace string) (VaultKeyset, error)
+}
+
+// VaultRotator is implemented by a VaultKeys that can also rotate a vault's key when a member has left.
+type VaultRotator interface {
+	RotateIfRequired(ctx context.Context, namespace string) error
 }
 
 // Status is what the tray shows.

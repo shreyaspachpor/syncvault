@@ -194,7 +194,6 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Known gaps**
 
-- The bandwidth limit is saved from the tray but not applied to transfers yet.
 - Viewer-role read-only folders arrive with sharing (CP8); the full conflict rules table and move detection in CP7.
 - The tray was exercised on Windows only; Linux and macOS are compile- and CI-checked, not looked at.
 - Playwright's first run after `make dev` can time out on cold Vite/wasm builds (5 failures, all passing on the rerun).
@@ -308,7 +307,6 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Known gaps**
 
-- Orphan cleanup lists the whole bucket and the scrubber samples with `ORDER BY random()`; both are fine at this scale, not at tens of millions of chunks.
 - The mark-and-sweep does not recompute `users.used_bytes`; only GC deletions adjust it.
 - Rate and latency metrics cover unary RPCs; `WatchChanges` is counted as an open-stream gauge only, and plain HTTP routes (public links) have no latency histogram.
 - The k6 run is on a laptop with the database, store and server all local; it says nothing about a 2 vCPU VM.
@@ -367,7 +365,7 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 - Chunk nonce is synthetic (keyed BLAKE3 of the chunk ID), not random: clients re-encode chunks at upload time and must reproduce the bytes whose SHA-256 was announced. The spec said "random nonce".
 - Vault chunks are never compressed (size side channel) and never deduplicate across vaults or users.
-- No key rotation: removing a member deletes their key row but cannot revoke what they already decrypted.
+- Removing a member deletes their key rows but cannot revoke what they already decrypted (key rotation was added afterwards; see the "Vault key rotation" entry).
 - File names, sizes, tree and chunk equality inside a vault stay visible to the server.
 - Public links on a vault and moves into or out of one are refused.
 - Argon2id defaults to 64 MiB, 3 passes so phone browsers cope.
@@ -379,11 +377,57 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Chunk GC and the scrubber (CP9) must skip encrypted namespaces: the server cannot verify a keyed hash.
 - Desktop shares vaults by CLI only; no desktop UI for unlock beyond the CLI.
 - No key fingerprints to check a recipient's public key; no encrypted names.
-- Web downloads of vault files are held in memory.
 - Passkeys and vaults in Safari are untested.
 
 **Benchmarks:** none new. A vault chunk costs 40 bytes over its size; Argon2id unlock takes about a second in the browser.
 
+## Vault key rotation (2026-12-16)
+
+**Built**
+
+- Key epochs (ADR 0012, migration 00021). `namespaces.key_epoch` is the current epoch; `namespace_keys` holds a sealed key per (vault, member, epoch); `upload_sessions.key_epoch` records what an upload encrypted under.
+- `KeyService.RotateNamespaceKey` (owner or editor; the new key must be sealed to every current member and nobody else, else `FAILED_PRECONDITION`; compare-and-set on the epoch, `STALE_KEY_EPOCH` when someone else rotated first) and `ListVaultMembers` (member public keys to seal to). `GetNamespaceKey` returns the current epoch and the caller's key for every epoch; `PutNamespaceKeys` takes an epoch per key; `ShareFolder` on a vault needs the invitee's key at the current epoch.
+- `StartUpload.key_epoch` must be the current epoch, and is checked again at commit under a row lock, so nothing is committed under an old epoch after a rotation (`STALE_KEY_EPOCH`). New `pkg/apierr` reads and writes error reasons for clients.
+- Desktop: the engine keeps a keyset per vault, decrypts a chunk under whichever epoch fits, encrypts new chunks under the current one, and on `STALE_KEY_EPOCH` or an unreadable chunk fetches the keys again and redoes the work. `syncvault vault rotate <name>` and `vault remove <name> <email>` (remove plus rotate); `vault share` seals every epoch for the invitee.
+- Web: keyring per vault with epoch-aware download and upload (a stale tab is refused once and redoes the upload under the new key); "Rotate key" in the share dialog; removing a vault member also rotates.
+- Rotation is required after a departure (follow-up, migration 00022): `RemoveMember`, `LeaveShare` and `DeleteAccount` set `namespaces.rotation_required`; vault `StartUpload` and `CommitUpload` are refused (`ROTATION_REQUIRED`, checked under the same row lock as the epoch) until `RotateNamespaceKey` clears it. Desktop engines (and the simulator's) and the web app rotate by themselves on the refusal and retry; a locked desktop keeps the upload queued. `ShareFolder` on a vault checks the invitee's key at the current epoch under the epoch lock, so an invite and a rotation cannot both miss each other (`STALE_KEY_EPOCH` for the invite, a retried `FAILED_PRECONDITION` for the rotation); CLI and web retry after sealing the new key.
+- Tests: `TestRotationRequiredAfterDeparture` (removal, leaving and account deletion each set the flag; uploads and a session begun before the departure are refused; rotation clears it), `TestInviteRacesRotation` (invite and rotation interleaved both ways with a held row lock), `TestVaultAutoRotatesAfterLeave` (desktop), simulator departures with a no-leaked-key invariant, a Playwright removal from another tab followed by an automatic rotation on upload, and: `TestVaultKeyRotation` (rights, every-member rule, wrong epoch, lost race, removed member has no key rows, old content still readable by remaining members, old-epoch uploads and a session begun before the rotation refused, new content unreadable with the old key, late member gets all epochs), `TestNoPlaintextInDatabaseOrBucket` now also rotates and uploads under epoch 2, `TestVaultKeyRotationOnDesktop` (removal and rotation while two desktops sync, a later member reads both epochs, the removed member's old key opens only old content, rotation by an editor), a `vault.Manager` unit test, simulator rotations in even seeds (the run fails when the engine's refresh is disabled), and Playwright (rotate, upload from a stale tab, remove a member).
+
+**Decisions for your review** (details in ADR 0012)
+
+- Lazy rotation: nothing is re-encrypted. A removed member keeps what they could already decrypt; new content is under a key they never had.
+- Chunks carry no epoch marker; readers try their keys newest first and the AEAD tag picks the right one. Format and sizes unchanged.
+- New epoch means new chunk IDs, so a touched file is stored again after a rotation and dedup against the old epoch is lost; untouched files are not re-uploaded.
+- The server forces the rotation after any departure (flag plus refused uploads). Owner and editors can also rotate on demand; the removal flows in the web UI and CLI do remove plus rotate.
+- Rotation needs the caller to be unlocked and every member to have encryption keys (always true for a vault member).
+
+**Known gaps**
+
+- A locked desktop cannot rotate; its uploads to a vault that owes a rotation stay queued until it is unlocked or another member's client rotates. If every owner and editor is gone or locked, uploads are blocked until someone unlocks.
+- Old versions and trash keep their old-epoch chunks; they are unreadable to anyone who lacks that epoch's key, but removed members still hold it.
+- Desktop and web pick up a rotation lazily (on a refused upload or an unreadable chunk), not by a live notification.
+
+## Known gaps closed (2026-12-16)
+
+**Built**
+
+- Desktop bandwidth limit (CP6 gap). `client/internal/throttle` is a small token-bucket limiter (stdlib only). `api.Client` holds one limiter per direction; `Namespace()` copies share them, so the root engine and every mount use one limit. The chunk PUT body and the GET response body are wrapped in 16 KiB reads, so concurrent transfers interleave. The tray (`SetBandwidth`) calls `Client.SetBandwidth` and the daemon applies the saved value at start; changes take effect at once, also mid-transfer. 0 is unlimited. The PUT keeps `ContentLength` and `GetBody` so the transport can still replay it.
+- Streaming vault downloads (CP11 gap). Vault files of 64 MiB or more are decrypted chunk by chunk (4 in flight, written in order) into a file chosen with `showSaveFilePicker`; a failure aborts the writable so no partial file remains. Without the API, a vault file is built in memory as before up to 1 GiB; larger ones are refused with a message pointing to the desktop client or a Chromium browser. Non-vault downloads and vault files under 64 MiB are unchanged. Code: `web/src/upload/ordered.ts`, `download.ts`.
+- Paged GC (CP9 gap), migration `00040_gc_cursors`. Orphan cleanup lists the bucket with `Blob.ListPage` (S3 `StartAfter`), checks each page's keys in one `StoredChunkKeys` query and saves the last key in `gc_cursors`; a run stops after `GC_ORPHAN_PAGES` pages (default 1000 of 500 keys) and the next run resumes, wrapping at the end of the bucket. The scrubber reads `ScrubBatch` (`(namespace_id, hash) > cursor ORDER BY namespace_id, hash LIMIT n`, an index walk) from a saved cursor, wrapping at the end of the table.
+- Tests: limiter unit tests with a fake clock (throughput, live change to and from unlimited, shared across goroutines); a `PutBlob` replay test; `TestTwoDevices` subtest where a 1 MiB file takes at least 3.5 s at 256 KiB/s and is fast again after the limit is lifted (real server); `node:test` for the download pipeline (order, concurrency bound, abort on failure; `npm run test:stream`, in CI); a Playwright test of a 9 MiB multi-chunk vault file streamed byte-identical; `TestOrphanCleanupPagesAcrossRuns` (page size 3, one page per run, resumes until the pass ends) and `TestScrubWalksTableAcrossRuns`.
+
+**Decisions for your review**
+
+- The limit is per direction (upload and download each get the full KiB/s), not a combined cap, and it applies to chunk bytes only, not API calls.
+- Cursors live in a Postgres table, not Valkey: they must survive a cache flush, and GC already holds a Postgres advisory lock.
+- The scrubber is now deterministic (a full pass in key order across runs) rather than random; a pass over N chunks takes N / `SCRUB_SAMPLE` runs. The ordering skips rows of encrypted namespaces by filtering, so a table that is mostly encrypted scans more per batch.
+- 64 MiB streaming threshold and 1 GiB in-memory cap are constants in `download.ts`.
+
+**Known gaps**
+
+- The save picker itself is not automated: the Playwright test stands in a recording handle, so the real native picker and a real disk write are untested. Streaming is Chromium-only (Safari and Firefox fall back to memory with the 1 GiB cap).
+- Bandwidth throttling does not cover the API calls or the vault CLI's own client.
+- A chunk deleted between two orphan pages is simply not seen; an object uploaded during a pass may be missed until the next pass.
 
 ## S4: Move CRDT (2026-12-16)
 

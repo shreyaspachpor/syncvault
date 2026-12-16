@@ -119,6 +119,17 @@ func (s *Service) commit(ctx context.Context, sid string) (*v1.CommitUploadRespo
 		if locked.Status != "open" {
 			return precondition("upload session was aborted")
 		}
+		if sess.KeyEpoch > 0 { // a vault: FOR SHARE makes a concurrent rotation wait for this commit
+			cur, err := q.LockNamespaceEpoch(ctx, sess.NamespaceID)
+			switch {
+			case err != nil:
+				return err
+			case cur.RotationRequired: // a member left after this session began
+				return rotationRequired()
+			case cur.KeyEpoch != sess.KeyEpoch:
+				return staleEpoch()
+			}
+		}
 		fileID, version, origin, revived, err := s.target(ctx, q, sess, device)
 		if err != nil {
 			return err
