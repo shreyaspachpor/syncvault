@@ -164,6 +164,9 @@ func (s *Service) share(ctx context.Context, id auth.Identity, m *v1.ShareFolder
 		if ma.Role != "owner" {
 			return nil, ownerOnly()
 		}
+		if err := s.requireVaultKeys(ctx, ns, invites); err != nil {
+			return nil, err
+		}
 		err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
 			if err := files.LockTrees(ctx, q, roots(invites)...); err != nil {
 				return err
@@ -543,6 +546,9 @@ func (s *Service) remove(ctx context.Context, ns, user, device pgtype.UUID) erro
 		if n == 0 {
 			return namespaces.NotFound()
 		}
+		if err := q.DeleteNamespaceKey(ctx, db.DeleteNamespaceKeyParams{NamespaceID: ns, UserID: user}); err != nil { // no more key for them; see ADR 0010 on revocation
+			return err
+		}
 		mounts, err := q.DeleteMounts(ctx, db.DeleteMountsParams{RootNamespaceID: root, MountNamespaceID: ns})
 		if err != nil {
 			return err
@@ -571,8 +577,25 @@ func (s *Service) ListSharedWithMe(ctx context.Context, _ *connect.Request[v1.Li
 	for _, r := range rows {
 		out.Folders = append(out.Folders, &v1.SharedFolder{
 			NamespaceId: r.NamespaceID.String(), MountName: r.MountName, MountId: r.MountID,
-			OwnerDisplayName: r.OwnerDisplayName, Role: r.Role,
+			OwnerDisplayName: r.OwnerDisplayName, Role: r.Role, Encrypted: r.Encrypted,
 		})
 	}
 	return connect.NewResponse(out), nil
+}
+
+// requireVaultKeys makes sure every invitee to an encrypted namespace already has the vault key sealed to them
+// (KeyService.PutNamespaceKeys), because the server can never seal it itself.
+func (s *Service) requireVaultKeys(ctx context.Context, ns pgtype.UUID, invites []invitee) error {
+	if enc, err := s.q.IsNamespaceEncrypted(ctx, ns); err != nil || !enc {
+		return err
+	}
+	for _, inv := range invites {
+		if ok, err := s.q.HasNamespaceKey(ctx, db.HasNamespaceKeyParams{NamespaceID: ns, UserID: inv.id}); err != nil {
+			return err
+		} else if !ok {
+			return files.ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP,
+				"seal the vault key to every invitee first (they need encryption set up)")
+		}
+	}
+	return nil
 }

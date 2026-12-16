@@ -13,6 +13,7 @@ import { AuthService, type Session } from './gen/syncvault/v1/auth_pb'
 import { DeviceService } from './gen/syncvault/v1/device_pb'
 import { ErrorDetailSchema, ErrorReason } from './gen/syncvault/v1/errors_pb'
 import { FileService } from './gen/syncvault/v1/files_pb'
+import { KeyService } from './gen/syncvault/v1/key_pb'
 import { LinkService } from './gen/syncvault/v1/link_pb'
 import { ShareService } from './gen/syncvault/v1/share_pb'
 import { SyncService } from './gen/syncvault/v1/sync_pb'
@@ -91,6 +92,10 @@ export const sync = createClient(SyncService, transport)
 export const shares = createClient(ShareService, transport)
 export const links = createClient(LinkService, transport)
 export const account = createClient(AccountService, transport)
+export const keys = createClient(KeyService, transport)
+
+/** Run on sign-out so key material never outlives the session (src/crypto/keys.ts registers lock). */
+export const sessionClearHooks = new Set<() => void>()
 
 /** Shares the caller belongs to, its own included (role "owner"); used to spot mounts. */
 export const sharedQuery = {
@@ -124,6 +129,8 @@ export function clearSession(forgetDevice = false) {
   accessExpiresAt = 0
   if (forgetDevice) localStorage.removeItem('sv.device_id')
   sessionStorage.removeItem('sv.offer_passkey')
+  sessionStorage.removeItem('sv.e2ee.private-key') // see src/crypto/keys.ts
+  sessionClearHooks.forEach((h) => h())
   queryClient.clear()
   setState({ status: 'signedOut' })
 }

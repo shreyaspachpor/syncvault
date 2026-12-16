@@ -21,7 +21,6 @@ import (
 	"github.com/shreyaspachpor/syncvault/client/internal/scanner"
 	"github.com/shreyaspachpor/syncvault/client/localdb"
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
-	"github.com/shreyaspachpor/syncvault/pkg/compress"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 )
@@ -78,7 +77,7 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	}
 	exists := err == nil
 	isDir := exists && st.IsDir()
-	if e.ign.Match(p, isDir) || e.mountUnder(p) { // a mount's contents are its own engine's
+	if e.ign.Match(p, isDir) || e.mountUnder(p) || e.underVault(p) { // a mount's contents are its own engine's
 		return nil
 	}
 	if p == ".syncvaultignore" {
@@ -137,6 +136,10 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 		if moved, err := e.moveMount(ctx, p); moved || err != nil {
 			return err
 		}
+		if e.hasVaultMarker(p) { // a vault's folder that is not (or no longer) a mount: plaintext stays local
+			e.log.Debug("not uploaded: an encrypted vault's folder", "path", p)
+			return nil
+		}
 		if moved, err := e.moveFolder(ctx, p); moved || err != nil {
 			return err
 		}
@@ -188,7 +191,8 @@ func (e *Engine) hashFile(name string) ([]chunkInfo, hashing.Hash, error) {
 		if err != nil {
 			return nil, hashing.Hash{}, err
 		}
-		body, enc := compress.Encode(data)
+		ch.Hash = e.chunkID(data)
+		body, enc := e.encode(data)
 		sum := sha256.Sum256(body)
 		out = append(out, chunkInfo{hash: ch.Hash, off: ch.Offset, n: ch.Length, enc: enc, stored: int64(len(body)),
 			sum: base64.StdEncoding.EncodeToString(sum[:])})
@@ -343,10 +347,10 @@ func (e *Engine) putChunks(ctx context.Context, name string, chunks []chunkInfo,
 		if _, err := f.ReadAt(buf, c.off); err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
-		if hashing.Sum(buf) != c.hash {
+		if e.chunkID(buf) != c.hash {
 			return errChangedWhileReading
 		}
-		body, _ := compress.Encode(buf) // deterministic: the same bytes and encoding as in StartUpload
+		body, _ := e.encode(buf) // deterministic: the same bytes and encoding as in StartUpload
 		return e.retry(ctx, func() error { return e.api.PutBlob(ctx, m.GetUrl(), m.GetHeaders(), body) })
 	})
 }

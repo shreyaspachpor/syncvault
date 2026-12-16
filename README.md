@@ -12,7 +12,7 @@ Live demo: _link goes here once it is deployed (see [Deploy it](#deploy-it))._
 
 ## Status
 
-**CP10 done: cloud deployment, backups and releases (the live domain is the one step left to you).** Accounts and devices, a web drive with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders, public links and quotas, a one-command production stack with HTTPS, nightly Postgres backups with a tested restore, and a release workflow for the desktop client. See the [progress log](docs/progress.md) for details.
+**All checkpoints, CP0 to CP11, are done; the live demo needs only a domain and a VM (see [Deploy it](#deploy-it)).** Accounts with passkeys and devices, a web drive (installable PWA) with chunked delta uploads, versions and trash, live updates, a desktop client that keeps a folder in sync, every conflict rule from the spec, rename/move detection, a seeded multi-device simulator (`make sim SEED=<n>` replays one), shared folders with viewer and editor roles on web and desktop, public links with password, expiry and download limits, per-account storage quotas, chunk garbage collection with a scrubber, Prometheus metrics with a Grafana dashboard, a production stack with Caddy, HTTPS and nightly backups, release builds for three platforms, and end-to-end encrypted vaults the server cannot read (see [ADR 0010](docs/adr/0010-e2ee-vaults.md)). See the [progress log](docs/progress.md) for details, decisions to review and known gaps.
 
 ## Architecture
 
@@ -91,6 +91,7 @@ Each is a short [decision record](docs/adr/):
 - [0007](docs/adr/0007-cp5-change-log-and-realtime.md) change log and live updates
 - [0008](docs/adr/0008-cp8-sharing-links-quotas.md) sharing, public links and quotas
 - [0009](docs/adr/0009-cp9-gc-and-observability.md) chunk garbage collection and observability
+- [0010](docs/adr/0010-e2ee-vaults.md) end-to-end encrypted vaults and their dedup trade-off
 - [0011](docs/adr/0011-cp10-deployment.md) deployment, backups and releases
 
 ## Docs

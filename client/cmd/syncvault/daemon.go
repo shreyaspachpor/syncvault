@@ -14,9 +14,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shreyaspachpor/syncvault/client/internal/api"
 	ctl "github.com/shreyaspachpor/syncvault/client/internal/control"
 	"github.com/shreyaspachpor/syncvault/client/internal/logging"
 	"github.com/shreyaspachpor/syncvault/client/internal/tray"
+	"github.com/shreyaspachpor/syncvault/client/internal/vault"
 	"github.com/shreyaspachpor/syncvault/client/syncengine"
 )
 
@@ -67,7 +69,7 @@ func start(c command, dir string, out io.Writer) error {
 	host, _ := os.Hostname()
 	d, err := syncengine.NewSyncer(
 		syncengine.Config{Root: cfg.Root, StateDir: dir, DeviceID: ts.DeviceID(), ServerURL: cfg.Server, DeviceName: host},
-		syncengine.Deps{TokenSource: ts, Logger: log},
+		syncengine.Deps{TokenSource: ts, Logger: log, Vaults: &vault.Manager{Server: api.New(cfg.Server, ts), Store: vault.OSStore{Server: cfg.Server}}},
 	)
 	if err != nil {
 		return err

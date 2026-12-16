@@ -20,6 +20,7 @@ import (
 
 	"github.com/shreyaspachpor/syncvault/pkg/chunker"
 	"github.com/shreyaspachpor/syncvault/pkg/compress"
+	"github.com/shreyaspachpor/syncvault/pkg/crypto"
 	"github.com/shreyaspachpor/syncvault/pkg/hashing"
 	v1 "github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1"
 	"github.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1/syncvaultv1connect"
@@ -71,13 +72,19 @@ func precondition(msg string) error {
 }
 
 // validateChunks checks every ChunkRef and that the sizes add up to the file size.
-func validateChunks(in []*v1.ChunkRef, size int64) ([]chunkRef, error) {
+// In an encrypted namespace (a vault) the client encrypts before uploading and never compresses, so a chunk is
+// stored raw at its plaintext size plus the cipher overhead; the server cannot check more than that.
+func validateChunks(in []*v1.ChunkRef, size int64, encrypted bool) ([]chunkRef, error) {
 	if size < 0 || size > MaxFileSize {
 		return nil, invalid("size must be between 0 and 50 GiB")
 	}
 	refs := make([]chunkRef, len(in))
 	first := map[string]chunkRef{}
 	var total int64
+	overhead := int64(0)
+	if encrypted {
+		overhead = crypto.Overhead
+	}
 	for i, c := range in {
 		r := chunkRef{Hash: c.GetHash(), Size: c.GetSize(), Encoding: c.GetEncoding(), StoredSize: c.GetStoredSize(), Checksum: c.GetChecksumSha256()}
 		if _, err := hashing.Parse(r.Hash); err != nil {
@@ -86,10 +93,13 @@ func validateChunks(in []*v1.ChunkRef, size int64) ([]chunkRef, error) {
 		if r.Size < 1 || r.Size > chunker.MaxSize {
 			return nil, invalid("chunk %d: size must be between 1 byte and 4 MiB", i)
 		}
+		if encrypted && r.Encoding != compress.Raw {
+			return nil, invalid("chunk %d: vault chunks are encrypted on the client and never compressed", i)
+		}
 		switch r.Encoding {
 		case compress.Raw:
-			if r.StoredSize != r.Size {
-				return nil, invalid("chunk %d: a raw chunk's stored_size must equal its size", i)
+			if r.StoredSize != r.Size+overhead {
+				return nil, invalid("chunk %d: a raw chunk's stored_size must equal its size (plus encryption overhead in a vault)", i)
 			}
 		case compress.Zstd:
 			if r.StoredSize < 1 || r.StoredSize*100 > r.Size*95 { // the same 5% rule as compress.Encode
@@ -209,10 +219,7 @@ func (s *Service) StartUpload(ctx context.Context, req *connect.Request[v1.Start
 }
 
 func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUploadRequest) (*v1.StartUploadResponse, error) {
-	refs, err := validateChunks(m.GetChunks(), m.GetSize())
-	if err != nil {
-		return nil, err
-	}
+	var err error
 	p := db.CreateUploadSessionParams{UserID: id.UserID, DeviceID: id.DeviceID, BaseVersion: m.GetBaseVersion(), Size: m.GetSize()}
 	var a namespaces.Access
 	if m.GetFileId() != "" {
@@ -242,6 +249,14 @@ func (s *Service) start(ctx context.Context, id auth.Identity, m *v1.StartUpload
 		return nil, err
 	}
 	p.NamespaceID = a.NamespaceID
+	encrypted, err := s.q.IsNamespaceEncrypted(ctx, a.NamespaceID)
+	if err != nil {
+		return nil, err
+	}
+	refs, err := validateChunks(m.GetChunks(), m.GetSize(), encrypted)
+	if err != nil {
+		return nil, err
+	}
 	if p.ChunkList, err = json.Marshal(refs); err != nil {
 		return nil, err
 	}
