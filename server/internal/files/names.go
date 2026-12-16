@@ -49,3 +49,9 @@ func CleanName(s string) (string, error) {
 	}
 	return n, nil
 }
+
+// MoveCycle is returned when a Move would put a folder inside its own subtree. The move is dropped; the
+// caller undoes it locally (ADR 0013).
+func MoveCycle() error {
+	return ReasonError(connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_MOVE_CYCLE, "a folder cannot be moved into itself or one of its subfolders")
+}

@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -205,7 +207,7 @@ func TestFolderOperations(t *testing.T) {
 		t.Fatalf("rename: %v", err)
 	}
 	_, err = filec.Move(t.Context(), bearer(&v1.MoveRequest{FileId: docs.GetId(), NewParentId: cafe.GetId()}, tok))
-	wantCode(t, err, connect.CodeInvalidArgument) // into its own subtree
+	wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_MOVE_CYCLE) // into its own subtree
 	if _, err := filec.Move(t.Context(), bearer(&v1.MoveRequest{FileId: cafe.GetId()}, tok)); err != nil {
 		t.Fatalf("move to root: %v", err)
 	}
@@ -366,4 +368,57 @@ func TestOtherUsersAndViewers(t *testing.T) {
 	refs, _ := chunkRefs([]byte("z"))
 	_, err = upc.StartUpload(t.Context(), bearer(&v1.StartUploadRequest{NamespaceId: ns, Name: "z", Size: 1, Chunks: refs}, other))
 	wantCode(t, err, connect.CodePermissionDenied)
+}
+
+// S4: moves racing to make a cycle, from several devices at once. The namespace tree lock orders them, so for
+// each ring exactly one Move is dropped with MOVE_CYCLE and the parent links never form a loop.
+func TestConcurrentMovesNeverMakeACycle(t *testing.T) {
+	tok, _ := user(t)
+	for round, n := range []int{2, 2, 3, 3, 4} {
+		ring := make([]*v1.FileInfo, n)
+		for i := range ring {
+			f, err := mkdir(t, tok, "", fmt.Sprintf("r%d-f%d", round, i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ring[i] = f
+		}
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := range ring { // folder i moves into folder i+1: together a cycle
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, errs[i] = filec.Move(t.Context(), bearer(&v1.MoveRequest{FileId: ring[i].GetId(), NewParentId: ring[(i+1)%n].GetId()}, tok))
+			}()
+		}
+		close(start)
+		wg.Wait()
+		var dropped int
+		for _, err := range errs {
+			if err != nil {
+				wantReason(t, err, connect.CodeFailedPrecondition, v1.ErrorReason_ERROR_REASON_MOVE_CYCLE)
+				dropped++
+			}
+		}
+		if dropped != 1 {
+			t.Fatalf("ring of %d: %d moves dropped, want exactly 1 (%v)", n, dropped, errs)
+		}
+		// Every folder still reaches the top of the namespace.
+		for _, f := range ring {
+			cur := f.GetId()
+			for hops := 0; cur != ""; hops++ {
+				if hops > n {
+					t.Fatalf("ring of %d: parent links loop from %s", n, f.GetName())
+				}
+				st, err := filec.Stat(t.Context(), bearer(&v1.StatRequest{FileId: cur}, tok))
+				if err != nil {
+					t.Fatal(err)
+				}
+				cur = st.Msg.GetFile().GetParentId()
+			}
+		}
+	}
 }
