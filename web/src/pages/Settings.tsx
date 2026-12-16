@@ -11,6 +11,7 @@ import {
 } from '../api'
 import { fmtBytes } from '../format'
 import { danger, ErrorText, Field, primary, secondary } from '../ui'
+import Encryption from './Encryption'
 
 const card =
   'mb-6 flex flex-col gap-3 rounded-lg border border-gray-200 p-4 dark:border-gray-800'
@@ -198,6 +199,12 @@ export default function Settings() {
           </div>
         </section>
       )}
+      <section aria-labelledby="encryption" className={card}>
+        <h2 id="encryption" className="font-semibold">
+          Encryption
+        </h2>
+        <Encryption />
+      </section>
       <section aria-labelledby="danger-zone" className={card}>
         <h2 id="danger-zone" className="font-semibold">
           Delete account

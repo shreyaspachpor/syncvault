@@ -8,6 +8,8 @@ export type Pending = {
   size: number
   lastModified: number
   parentId: string
+  /** The namespace the upload goes to ('' = the user's root); absent in records from before vaults. */
+  namespaceId?: string
   chunks: WorkerChunk[]
   /** Epoch ms; the server drops the session after this. */
   expiresAt: number
