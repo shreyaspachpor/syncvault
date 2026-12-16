@@ -11,7 +11,6 @@ import (
 
 // fakeServer is a user directory and key store in memory.
 type fakeServer struct {
-	me     string
 	users  map[string]*v1.GetMyKeysResponse // by user id
 	emails map[string]string
 	vaults map[string]map[string][]byte // namespace -> user -> wrapped key
@@ -85,10 +84,11 @@ func TestSetupUnlockRecoverAndChangePassphrase(t *testing.T) {
 	ctx := t.Context()
 	f := newFake()
 	m, st := manager(f.as("alice", "alice@example.com"))
-	recovery, err := m.Setup(ctx, "short")
+	_, err := m.Setup(ctx, "short")
 	if err == nil {
 		t.Fatal("accepted a short passphrase")
 	}
+	var recovery string
 	if recovery, err = m.Setup(ctx, "correct horse battery"); err != nil || recovery == "" {
 		t.Fatalf("setup: %q, %v", recovery, err)
 	}
