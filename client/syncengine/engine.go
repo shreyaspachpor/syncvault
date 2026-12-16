@@ -662,27 +662,22 @@ func isNotExist(err error) bool { return errors.Is(err, os.ErrNotExist) }
 // maxLocalStreak is how many queued local paths run ahead of a waiting pull before the pull goes first.
 const maxLocalStreak = 200
 
-// localFirst reports whether a pull should wait for a possible local folder move: a queued or due path that is a
-// new folder, or a synced folder gone from disk. Such a Move must reach the server before the pull applies other
-// devices' moves, so the server's order decides conflicts and a rejected move is undone before the pull places
-// anything in the displaced folder. Plain file work never delays a pull. A pull waits for at most maxLocalStreak
-// steps.
+// localFirst reports whether a pull should wait for a possible local folder move: a queued path that is a folder
+// not synced yet. (A folder gone from disk is not enough: it may be a delete, and the pull must come first.) Such
+// a Move must reach the server before the pull applies other devices' moves, so the server's order decides
+// conflicts and a rejected move is undone before the pull places anything in the displaced folder. Plain file
+// work never delays a pull, and a pull waits for at most maxLocalStreak steps.
 func (e *Engine) localFirst() bool {
 	if e.localStreak >= maxLocalStreak {
 		return false
 	}
 	e.mu.Lock()
 	paths := slices.Clone(e.queue)
-	for p, t := range e.pendingDel {
-		if !e.clock.Now().Before(t) {
-			paths = append(paths, p)
-		}
-	}
 	e.mu.Unlock()
 	for _, p := range paths {
-		ent, known, err := e.db.Get(p)
+		_, known, err := e.db.Get(p)
 		st, serr := e.fs.Stat(e.abs(p))
-		if err == nil && ((known && ent.IsDir && serr != nil) || (!known && serr == nil && st.IsDir())) {
+		if err == nil && !known && serr == nil && st.IsDir() {
 			e.localStreak++
 			return true
 		}

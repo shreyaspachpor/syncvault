@@ -384,3 +384,37 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Benchmarks:** none new. A vault chunk costs 40 bytes over its size; Argon2id unlock takes about a second in the browser.
 
+
+## S4: Move CRDT (2026-12-16)
+
+**Built**
+
+- Design (ADR 0013): the server's commit order is the move order, so there is no undo-do-redo; Kleppmann's per-move cycle test runs under the namespace tree lock. A `Move` that would put a folder inside its own subtree now fails with `FAILED_PRECONDITION` and the new reason `MOVE_CYCLE` (was `INVALID_ARGUMENT`); the memserver mirrors it.
+- Engine: on `MOVE_CYCLE` the losing device renames the folder back to its synced path, edits inside included, queues it and pulls; the server's winning move then arrives through the change log. The folder is never deleted or re-created.
+- Engine: a pull waits (up to 200 local steps) while a queued path is a folder not yet synced, so a move made offline reaches the server before other devices' moves are applied around it. A `NOT_FOUND` on a local step forces a pull first.
+- Engine: a `Move` that failed on the network is retried before the old path's held-back delete is sent. The Merkle resync asks the server where a vanished id went and moves it, instead of deleting it and creating a new item.
+- Simulator: folder-into-folder moves in the random ops, and `TestMoveScenarios` (7 scripted scenarios, 60 seeds each by default, `SIM_SCENARIO_SEEDS=<n>`; `SEED` replays one): A and B moved into each other, a three-device ring A→B→C→A, one folder moved to two parents, a move into a folder another device deletes, a move while another device edits inside, a move into the subtree of a folder that is moved concurrently, and moves interleaved with renames. Devices reconnect in a seeded order with the usual faults and a crash now and then.
+- New invariants (every random run and scenario): the server's parent links have no cycle, orphan or deleted parent (`memserver.CheckTree`); every device's synced-state table is a tree (each entry's folder is a synced folder, each entry is on disk, no file id twice); in the scenarios, unless a missed watcher event or crash intervened, no folder is deleted or added, i.e. moves stay moves.
+- Tests: `TestConcurrentMovesNeverMakeACycle` (real Postgres; rings of 2 to 4 folders moved by concurrent requests, exactly one move dropped each time, every folder still reaches the root); engine tests `TestMoveCycleLoserUndoesItsMove` (either device losing) and `TestMoveCycleKeepsEditsInsideUndoneFolder`.
+
+**Bugs the simulator found**
+
+- With the old rejection path the engine treated a dropped folder move like a blocked one: it deleted the old folder and created a new one at the destination. Every cycle scenario failed the "moves stay moves" check within the first few seeds (for example two folders became three), with new folder ids, lost history and duplicated structure, although no content was lost.
+- A `Move` whose reply was lost (or whose request was dropped) was followed by the held-back delete of the old path, which deleted the moved folder on the server, and with it the edits other devices had made inside. Fixed by retrying the move first.
+- A Merkle resync turned a folder moved on the server into delete plus create, so a device with unsynced edits inside re-created the folder as new.
+- First attempt at "local work first" for every queued path broke shared-folder setup, and a version that also counted deleted folders let a local delete drop the state of children that had moved on the server (seed 927). It now applies only to folders not yet synced.
+
+**Decisions for your review** (made autonomously)
+
+- The winner of two conflicting moves is the one that reaches the server first, not the one made first (Kleppmann orders by timestamp). With a central server the result is still the same on every device.
+- New `ErrorReason` `MOVE_CYCLE` (contract change, ADR 0013); old clients see an ordinary `FAILED_PRECONDITION` and retry.
+- The engine undoes the loser by renaming on disk back to the synced path, not by recomputing a merged tree.
+
+**Known gaps**
+
+- Moves across namespaces (shared folders) use copy-and-delete and are not covered; a cycle across a mount cannot occur but is untested.
+- If a watcher event for the new path is missed or the engine crashes, a folder move can still fall back to delete plus create until the rescan; no content is lost. The scenarios skip the "moves stay moves" check in those runs.
+- A device that edits a file inside a folder moved elsewhere by another device gets an ordinary conflicted copy if both edited the same file; there is no move-aware merge of file content.
+- The web UI does not special-case `MOVE_CYCLE`; it shows the server's message.
+
+**Benchmarks:** the simulator ran 10,000 seeds in SIM_TIME; the 7 scenarios run about 60 seeds in under 5 s (500 seeds in about 50 s on one core).
