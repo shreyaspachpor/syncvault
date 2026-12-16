@@ -70,6 +70,7 @@ type Server struct {
 	log      []*v1.Change
 	ids      int
 	Puts     int // chunk PUTs, for delta checks
+	Cycles   int // Moves dropped for MOVE_CYCLE
 
 	vault      *crypto.Key // set: the namespace is an encrypted vault and the model enforces the server's vault rules
 	violations []string    // what a vault client got wrong, for the simulator to report
@@ -163,6 +164,15 @@ func (s *Server) revive(f *file, device string) {
 
 func notFound() error { return connect.NewError(connect.CodeNotFound, errors.New("not found")) }
 
+// moveCycle mirrors the real server: FAILED_PRECONDITION with reason MOVE_CYCLE (ADR 0013).
+func moveCycle() error {
+	e := connect.NewError(connect.CodeFailedPrecondition, errors.New("a folder cannot be moved into itself"))
+	if d, err := connect.NewErrorDetail(&v1.ErrorDetail{Reason: v1.ErrorReason_ERROR_REASON_MOVE_CYCLE}); err == nil {
+		e.AddDetail(d)
+	}
+	return e
+}
+
 func nameTaken() error {
 	return connect.NewError(connect.CodeAlreadyExists, errors.New("a file or folder with this name already exists here"))
 }
@@ -230,7 +240,8 @@ func (a *API) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-// Move renames or moves a live item; the last move wins. Moving a folder into itself is refused.
+// Move renames or moves a live item. Moves apply in arrival order (the server is the total order); one that would
+// put a folder inside its own subtree is dropped with MOVE_CYCLE.
 func (a *API) Move(_ context.Context, id, newParentID, newName string) (*v1.FileInfo, error) {
 	a.s.mu.Lock()
 	defer a.s.mu.Unlock()
@@ -244,7 +255,8 @@ func (a *API) Move(_ context.Context, id, newParentID, newName string) (*v1.File
 			return nil, notFound()
 		}
 		if p == id {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("cannot move a folder into itself"))
+			a.s.Cycles++
+			return nil, moveCycle()
 		}
 	}
 	if c := a.s.child(newParentID, newName); c != nil && c != f {
@@ -525,6 +537,41 @@ func (s *Server) Contents() map[string]bool {
 				hs = append(hs, chunker.Chunk{Hash: h})
 			}
 			out[chunker.ContentHash(hs).String()] = true
+		}
+	}
+	return out
+}
+
+// CheckTree verifies the move invariant: following parent links from any live item reaches the root without a
+// loop, a missing parent or a deleted one.
+func (s *Server) CheckTree() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, f := range s.files {
+		if f.deleted {
+			continue
+		}
+		for p, n := f.info.GetParentId(), 0; p != ""; p, n = s.files[p].info.GetParentId(), n+1 {
+			pf, ok := s.files[p]
+			switch {
+			case !ok || pf.deleted:
+				return fmt.Errorf("%s has no live parent %s (orphan)", id, p)
+			case n > len(s.files):
+				return fmt.Errorf("%s is in a parent cycle", id)
+			}
+		}
+	}
+	return nil
+}
+
+// FolderIDs lists the live folders' ids, to check that moves keep a folder's identity.
+func (s *Server) FolderIDs() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]bool{}
+	for id, f := range s.files {
+		if !f.deleted && f.info.GetIsDir() {
+			out[id] = true
 		}
 	}
 	return out

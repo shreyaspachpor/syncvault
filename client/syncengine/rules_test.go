@@ -154,3 +154,89 @@ func TestRenameAndMoveSendMove(t *testing.T) {
 		}
 	}
 }
+
+// S4: A moved into B on one device while B moved into A on the other. The server's order decides: the first
+// Move wins, the second is dropped with MOVE_CYCLE, and its device puts the folder back, with the edits made
+// inside it, instead of deleting and re-creating the folder.
+func TestMoveCycleLoserUndoesItsMove(t *testing.T) {
+	for _, loser := range []string{"A", "B"} {
+		s, a, b := newWorld(t)
+		a.write("X/x.txt", "x")
+		a.write("Y/y.txt", "y")
+		settle(t, s, a, b)
+		folders := s.FolderIDs()
+		a.e.Pause()
+		b.e.Pause()
+		a.rename("X", "Y/X", false)
+		b.rename("Y", "X/Y", false)
+		b.write("X/Y/edit.txt", "made in the folder that lost") // never sent before the move is dropped
+		first, second := a, b
+		if loser == "A" {
+			first, second = b, a
+		}
+		first.e.Resume()
+		settle(t, s, first)
+		second.e.Resume()
+		settle(t, s, a, b)
+
+		if s.Cycles != 1 {
+			t.Fatalf("loser %s: %d moves dropped, want 1", loser, s.Cycles)
+		}
+		if err := s.CheckTree(); err != nil {
+			t.Fatal(err)
+		}
+		tr := converged(t, a, b)
+		var files int
+		var edit bool
+		for _, x := range tr {
+			if strings.Contains(x, "=") {
+				files++
+			}
+			edit = edit || strings.HasSuffix(x, "/edit.txt=made in the folder that lost")
+		}
+		if files != 3 || !edit {
+			t.Fatalf("loser %s: lost a file: %v", loser, tr)
+		}
+		after := s.FolderIDs()
+		if len(after) != len(folders) {
+			t.Fatalf("loser %s: %d folders became %d (re-created instead of undone)", loser, len(folders), len(after))
+		}
+		for id := range folders {
+			if !after[id] {
+				t.Fatalf("loser %s: folder %s was deleted", loser, id)
+			}
+		}
+		if n := second.api.count("Delete"); n != 0 {
+			t.Fatalf("loser %s: %d deletes", loser, n)
+		}
+	}
+}
+
+// A folder that was moved on the server to somewhere it can no longer go is put back by its device even when
+// a file inside was edited meanwhile: the edit syncs from the restored location.
+func TestMoveCycleKeepsEditsInsideUndoneFolder(t *testing.T) {
+	s, a, b := newWorld(t)
+	a.write("X/x.txt", "x")
+	a.write("Y/y.txt", "y")
+	settle(t, s, a, b)
+	a.e.Pause()
+	b.e.Pause()
+	a.rename("X", "Y/X", false)
+	b.rename("Y", "X/Y", false)
+	b.write("X/Y/y.txt", "edited by B")
+	a.e.Resume()
+	settle(t, s, a)
+	b.e.Resume()
+	settle(t, s, a, b)
+	tr := converged(t, a, b)
+	var edited bool
+	for _, x := range tr {
+		edited = edited || strings.HasSuffix(x, "y.txt=edited by B")
+	}
+	if !edited {
+		t.Fatalf("B's edit is gone: %v", tr)
+	}
+	if err := s.CheckTree(); err != nil {
+		t.Fatal(err)
+	}
+}
