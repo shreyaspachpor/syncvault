@@ -428,3 +428,9 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - The save picker itself is not automated: the Playwright test stands in a recording handle, so the real native picker and a real disk write are untested. Streaming is Chromium-only (Safari and Firefox fall back to memory with the 1 GiB cap).
 - Bandwidth throttling does not cover the API calls or the vault CLI's own client.
 - A chunk deleted between two orphan pages is simply not seen; an object uploaded during a pass may be missed until the next pass.
+
+## Windows-only desktop, local CI (2026-12-18)
+
+**Decisions**
+- macOS is not a target (user's call): CI and the release workflow no longer run on macOS. The darwin code paths stay; they are built only on a Mac.
+- GitHub-hosted Actions are unavailable (billing), so CI runs locally with act ([nektos/act](https://github.com/nektos/act), MIT) using the same workflow files; see "CI without GitHub Actions" in `CLAUDE.md`. act runs the Linux jobs; the Windows client job runs natively on the dev machine.
