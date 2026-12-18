@@ -30,10 +30,16 @@ Go workspace (`go.work`) with modules `pkg`, `server`, `client` and `sim`, plus 
 | `make proto` | Regenerate code from `pkg/proto` with buf |
 | `make sqlc` | Regenerate `server/internal/db` from `server/queries` (sqlc Docker image) |
 | `make e2e` | Playwright tests (Chromium, desktop and phone viewports); needs `make dev` and `make server` running |
-| `make build` | Server, client for Windows/macOS/Linux, web build |
+| `make build` | Server, client for Windows/macOS/Linux, web build (macOS is not a release target) |
 | `make sim SEED=<n>` / `make bench` | Simulator replay / benchmarks |
 
 Ports: API 8080, web 5173, Postgres 5432, SeaweedFS S3 8333 / master 9333, Valkey 6379, Prometheus 9090, Grafana 3000.
+
+## CI without GitHub Actions
+
+GitHub-hosted Actions are not used (billing). Run the same workflows locally with [act](https://github.com/nektos/act) (MIT; `C:\Users\shrey\tools\act\act.exe`) against Docker Desktop, one job at a time to spare memory:
+`DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEngine act push -j <proto|web|wasm|go|e2e|client> -P ubuntu-latest=catthehacker/ubuntu:act-latest`.
+act runs only the Linux jobs; the Windows client job is `go test ./client/...` plus a cgo build on this machine. A PR merges when these pass locally.
 
 ## Code generation
 
@@ -53,7 +59,7 @@ All settings are environment variables listed in `.env.example`. CP1 added `JWT_
 
 ## Known unverified
 
-- Passkeys in Safari: only Chromium is covered by Playwright. The user will test macOS/Safari later.
+- Passkeys in Safari: only Chromium is covered by Playwright. macOS is not a target (user, 2026-12-18), but iPhone Safari users of the web app remain unverified.
 
 ## Windows notes
 

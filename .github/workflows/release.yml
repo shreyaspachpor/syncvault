@@ -1,6 +1,6 @@
 name: Release
 
-# Tag vX.Y.Z to publish: desktop client archives for Windows, macOS (arm64, amd64) and Linux, SHA256SUMS,
+# Tag vX.Y.Z to publish: desktop client archives for Windows and Linux, SHA256SUMS,
 # a GitHub release, and the server image on GHCR. Run it by hand (workflow_dispatch) for a dry run: it builds
 # everything and keeps the files as workflow artifacts, but creates no release and pushes no image.
 on:
@@ -19,9 +19,6 @@ jobs:
         include:
           - { os: windows-latest, goos: windows, goarch: amd64, cgo: "0", ext: zip }
           - { os: ubuntu-latest, goos: linux, goarch: amd64, cgo: "0", ext: tar.gz }
-          # The macOS tray needs cgo, so these build natively on a macOS runner (amd64 cross-compiles with clang).
-          - { os: macos-latest, goos: darwin, goarch: arm64, cgo: "1", ext: tar.gz }
-          - { os: macos-latest, goos: darwin, goarch: amd64, cgo: "1", ext: tar.gz }
     runs-on: ${{ matrix.os }}
     defaults:
       run:

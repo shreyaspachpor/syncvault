@@ -78,7 +78,7 @@ Everything runs on one VM from [`deploy/docker-compose.prod.yml`](deploy/docker-
 2. Copy [`.env.prod.example`](.env.prod.example) to `.env.prod` and fill in the `CHANGE` values (and `DOMAIN`, `WEB_ORIGIN`).
 3. Run `docker compose -f deploy/docker-compose.prod.yml --env-file .env.prod up -d --build --wait`.
 
-Backups, restore, upgrades and secret rotation: [docs/operations.md](docs/operations.md). Desktop client binaries for Windows, macOS and Linux are attached to each [release](../../releases) (pushed `v*` tags run [the release workflow](.github/workflows/release.yml)); they are unsigned, so expect an OS warning on first run.
+Backups, restore, upgrades and secret rotation: [docs/operations.md](docs/operations.md). Desktop client binaries for Windows and Linux are attached to each [release](../../releases) (pushed `v*` tags run [the release workflow](.github/workflows/release.yml)); they are unsigned, so expect an OS warning on first run.
 
 ## Design decisions
 
