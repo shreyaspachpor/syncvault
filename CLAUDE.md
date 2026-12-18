@@ -39,7 +39,7 @@ Ports: API 8080, web 5173, Postgres 5432, SeaweedFS S3 8333 / master 9333, Valke
 
 GitHub-hosted Actions are not used (billing). Run the same workflows locally with [act](https://github.com/nektos/act) (MIT; `C:\Users\shrey\tools\act\act.exe`) against Docker Desktop, one job at a time to spare memory:
 `DOCKER_HOST=npipe:////./pipe/dockerDesktopLinuxEngine act push -j <proto|web|wasm|go|e2e|client> -P ubuntu-latest=catthehacker/ubuntu:act-latest`.
-act runs only the Linux jobs; the Windows client job is `go test ./client/...` plus a cgo build on this machine. A PR merges when these pass locally.
+act runs only the Linux jobs; the Windows client job is `go test ./client/...` plus a cgo build on this machine. Under act the `go` job skips its sqlc check (sqlc's container cannot mount act's copy of the repo); run `make sqlc` and `git diff --exit-code server/internal/db` on the host instead. A PR merges when these pass locally.
 
 ## Code generation
 

@@ -25,6 +25,8 @@ jobs:
       - name: golangci-lint
         run: for m in pkg server client sim; do (cd $m && golangci-lint run ./...); done
       - name: sqlc generated code is up to date
+        # Under act the repo is a copy that sqlc's own container cannot mount: run this step on the host there (CLAUDE.md).
+        if: ${{ !env.ACT }}
         run: |
           make sqlc
           git diff --exit-code -- server/internal/db
