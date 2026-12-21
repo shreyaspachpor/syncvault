@@ -154,3 +154,29 @@ func TestRenameAndMoveSendMove(t *testing.T) {
 		}
 	}
 }
+
+// A share's folder that goes missing and comes back within MoveWindow is not held any more, or the engine would
+// re-check it in a tight loop.
+func TestMountFolderBackWithinTheHoldSettles(t *testing.T) {
+	w, a, _ := newWorld(t)
+	_ = a.fs.MkdirAll("/sync/Team")
+	a.e.NotifyLocal("Team")
+	settle(t, w, a)
+	ent, ok, err := a.db.Get("Team")
+	if err != nil || !ok {
+		t.Fatalf("Team not synced: %v", err)
+	}
+	if err := a.e.markMount("Team", ent.FileID, "ns-team"); err != nil {
+		t.Fatal(err)
+	}
+	a.remove("Team")
+	if _, err := a.e.Step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !a.e.holding("Team") {
+		t.Fatal("the missing share folder is not held as a possible move")
+	}
+	_ = a.fs.MkdirAll("/sync/Team")
+	a.e.NotifyLocal("Team")
+	settle(t, w, a)
+}

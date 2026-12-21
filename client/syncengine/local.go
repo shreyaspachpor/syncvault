@@ -99,16 +99,19 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	if e.cfg.ReadOnly {
 		return e.restore(ctx, p, st, ent, known, exists)
 	}
-	if known && e.isMount(ent.FileID) {
-		if !exists || !isDir { // never deleted from here: the Syncer fetches the shared folder again
-			e.emit(Event{Kind: MountsChanged})
-		}
-		return nil
-	}
 	if !known || exists { // not (or no longer) a delete to hold
 		e.mu.Lock()
 		delete(e.pendingDel, p)
 		e.mu.Unlock()
+	}
+	if known && e.isMount(ent.FileID) {
+		if !exists && e.holdDelete(p) {
+			return nil // maybe renamed or moved: moveMount claims it when the new folder is handled
+		}
+		if !exists || !isDir { // never deleted from here: the Syncer fetches the shared folder again
+			e.emit(Event{Kind: MountsChanged})
+		}
+		return nil
 	}
 	if known && !exists && e.holdDelete(p) {
 		return nil // maybe the first half of a move; decided when the create shows up or the window ends
@@ -550,6 +553,14 @@ func (e *Engine) holdDelete(p string) bool {
 	}
 	delete(e.pendingDel, p)
 	return false
+}
+
+// holding reports whether p's local delete is held back as a possible move (see holdDelete).
+func (e *Engine) holding(p string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, ok := e.pendingDel[p]
+	return ok && e.clock.Now().Before(t)
 }
 
 // missing lists synced entries whose path is gone from disk (the old halves of possible moves), by path.

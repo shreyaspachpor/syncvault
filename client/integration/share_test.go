@@ -188,7 +188,14 @@ func TestSharedFolderOnDesktop(t *testing.T) {
 	})
 
 	t.Run("renaming the mount locally renames it for that user only", func(t *testing.T) {
-		if err := os.Rename(editor.path("Team"), editor.path("Our team")); err != nil {
+		// In two steps, as a slow rename or a move through another folder looks: the engine sees "Team" missing
+		// before "Our team" exists, and must not re-create "Team" meanwhile (which made the rename a copy).
+		aside := filepath.Join(filepath.Dir(editor.root), "team-aside")
+		if err := os.Rename(editor.path("Team"), aside); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		if err := os.Rename(aside, editor.path("Our team")); err != nil {
 			t.Fatal(err)
 		}
 		waitFor(t, 20*time.Second, "editor's mount renamed on the server", func() bool {
@@ -198,6 +205,19 @@ func TestSharedFolderOnDesktop(t *testing.T) {
 		waitFor(t, 20*time.Second, "editor still syncs the share", fileIs(editor.path("Our team/after-rename.txt"), []byte("still shared")))
 		if names := owner.rootNames(t); !slices.Equal(names, []string{"Team"}) {
 			t.Fatalf("owner's root changed: %q", names)
+		}
+	})
+
+	t.Run("deleting the mount locally fetches it again and deletes nothing for others", func(t *testing.T) {
+		if err := os.RemoveAll(editor.path("Our team")); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 20*time.Second, "editor's share fetched again", fileIs(editor.path("Our team/after-rename.txt"), []byte("still shared")))
+		if !fileIs(owner.path("Team/after-rename.txt"), []byte("still shared"))() {
+			t.Fatal("the editor's local delete reached the owner")
+		}
+		if names := editor.rootNames(t); !slices.Equal(names, []string{"Our team"}) {
+			t.Fatalf("editor's root changed: %q", names)
 		}
 	})
 
