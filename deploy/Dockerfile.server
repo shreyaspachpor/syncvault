@@ -1,5 +1,7 @@
 # API server image. Build from the repo root: docker build -f deploy/Dockerfile.server .
-FROM golang:1.27-alpine AS build
+# Compiles on the builder's own CPU for the target's (docker buildx build --platform linux/arm64): no emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 # The workspace needs every module's go.mod, so the whole tree is copied (.dockerignore trims it).
 COPY go.work ./
@@ -9,7 +11,7 @@ COPY client ./client
 COPY sim ./sim
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go build -ldflags='-s -w' -o /out/server ./server/cmd/server
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags='-s -w' -o /out/server ./server/cmd/server
 
 FROM alpine:3.22
 RUN adduser -D -u 10001 syncvault
