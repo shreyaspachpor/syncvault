@@ -172,10 +172,11 @@ test('settings shows storage used and savings', async ({ page }) => {
   await upload(page, 'one.txt', body)
   await upload(page, 'two.txt', body)
   await page.getByRole('link', { name: 'Settings' }).click()
+  const storage = page.getByRole('region', { name: 'Storage' })
   await expect(
-    page.getByRole('progressbar', { name: 'Storage used' }),
+    storage.getByRole('progressbar', { name: 'Storage used' }),
   ).toBeVisible()
-  await expect(page.getByText(/ of .* used/)).toBeVisible()
+  await expect(storage.getByText(/ of .* used/)).toBeVisible()
   // Two identical files: the second is stored once, so dedup saved something.
   const saved = page
     .getByText('Saved by skipping duplicates')

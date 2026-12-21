@@ -51,7 +51,7 @@ export function Segment({
   )
 }
 
-/** A radio in the group (the input stays a real radio, so getByLabel(...).check() works). */
+/** A radio in the group (a real one, invisible and covering the whole segment). */
 export function SegmentRadio({
   children,
   className,
@@ -68,7 +68,11 @@ export function SegmentRadio({
         className,
       )}
     >
-      <input type="radio" className="sr-only" {...props} />
+      <input
+        type="radio"
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        {...props}
+      />
       {children}
     </label>
   )
