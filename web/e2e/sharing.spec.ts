@@ -171,6 +171,11 @@ test('settings shows storage used and savings', async ({ page }) => {
   const body = 'same bytes '.repeat(50_000)
   await upload(page, 'one.txt', body)
   await upload(page, 'two.txt', body)
+  // The meter beside the files keeps up without a reload (phones do not show it).
+  await expect(page.locator('aside').getByText(/ of .* used/)).not.toHaveText(
+    /^0 B /,
+    LIVE,
+  )
   await page.getByRole('link', { name: 'Settings' }).click()
   const storage = page.getByRole('region', { name: 'Storage' })
   await expect(

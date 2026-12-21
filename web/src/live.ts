@@ -68,6 +68,7 @@ async function catchUp(ns: string, seq?: bigint) {
     // Listings aren't keyed by namespace and only mounted ones refetch, so this stays cheap.
     queryClient.invalidateQueries({ queryKey: ['folder'] })
     queryClient.invalidateQueries({ queryKey: ['trash'] })
+    queryClient.invalidateQueries({ queryKey: ['usage'] })
     changed.forEach((id) =>
       queryClient.invalidateQueries({ queryKey: ['versions', id] }),
     )
