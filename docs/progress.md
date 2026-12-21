@@ -434,3 +434,11 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 **Decisions**
 - macOS is not a target (user's call): CI and the release workflow no longer run on macOS. The darwin code paths stay; they are built only on a Mac.
 - GitHub-hosted Actions are unavailable (billing), so CI runs locally with act ([nektos/act](https://github.com/nektos/act), MIT) using the same workflow files; see "CI without GitHub Actions" in `CLAUDE.md`. act runs the Linux jobs; the Windows client job runs natively on the dev machine.
+
+## Shared-folder fixes on the desktop (2026-12-21)
+
+**Fixed**
+- Renaming a shared folder could upload it as a new folder: the share's engine re-created the old folder before the root engine saw the new one. A missing share folder is now held for `MoveWindow`, like any other delete, before it is fetched again.
+- On Windows, stopping a share's file watcher silenced the watcher of the whole sync folder (`syncthing/notify` mishandles stopping a nested watch), so local edits waited for the hourly rescan after any share was renamed, left or changed role. Shares no longer have their own watcher; the root's watcher passes their events on.
+
+**Tests:** `TestSharedFolderOnDesktop` now renames in two steps, which fails every time without the first fix, and deletes a share locally, which failed on Windows without the second.
