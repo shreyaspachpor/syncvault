@@ -1,57 +1,76 @@
-// shadcn/ui Button (new-york-v4), without asChild (nothing here needs it) and with a full-strength focus ring.
+// shadcn/ui Button. Main action: a darker fill rolls up on hover (liquid roll). Delete: a slanted wipe.
 import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx } from 'clsx'
 import type { ComponentProps } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { Spinner } from './feedback'
+
+// The fill sits behind the label (-z-10 inside the button's own stacking context).
+const fill =
+  'before:pointer-events-none before:absolute before:-z-10 before:transition-transform before:duration-300 before:ease-out'
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "relative isolate inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-lg text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-200 outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/60 active:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:ring-destructive/30 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        destructive:
-          'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40',
+        default: `bg-primary text-primary-foreground ${fill} before:inset-x-[-25%] before:-top-1/2 before:h-[200%] before:translate-y-3/4 before:rounded-[50%] before:bg-blue-800 hover:before:translate-y-0`,
+        destructive: `bg-destructive text-white ${fill} before:inset-0 before:origin-top-left before:-translate-x-full before:rotate-[10deg] before:bg-red-700 hover:before:translate-x-0 hover:before:rotate-0 focus-visible:ring-destructive/30`,
         outline:
-          'border border-input bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
+          'border border-input bg-transparent hover:bg-accent hover:text-accent-foreground',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        ghost:
-          'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
-        link: 'text-primary underline-offset-4 hover:underline',
+          'bg-secondary text-secondary-foreground hover:bg-secondary/70',
+        ghost: 'hover:bg-accent hover:text-accent-foreground',
+        link: 'text-blue-700 underline-offset-4 hover:underline dark:text-blue-300',
       },
       size: {
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
-        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
-        lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-        icon: 'size-9',
-        'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
-        'icon-sm': 'size-8',
-        'icon-lg': 'size-10',
+        default: 'h-9 px-4 pointer-coarse:h-11',
+        xs: "h-6 gap-1 rounded-md px-2 text-xs pointer-coarse:h-9 [&_svg:not([class*='size-'])]:size-3",
+        sm: 'h-8 gap-1.5 px-3 pointer-coarse:h-10',
+        lg: 'h-11 px-6',
+        icon: 'size-9 pointer-coarse:size-11',
+        'icon-xs':
+          "size-6 rounded-md pointer-coarse:size-9 [&_svg:not([class*='size-'])]:size-3",
+        'icon-sm': 'size-8 pointer-coarse:size-10',
+        'icon-lg': 'size-11',
       },
     },
-    defaultVariants: {
-      variant: 'default',
-      size: 'default',
-    },
+    defaultVariants: { variant: 'default', size: 'default' },
   },
 )
 
+/** pending: disables the button and shows a spinner over the label, so the width stays the same. */
 function Button({
   className,
   variant = 'default',
   size = 'default',
+  pending,
+  disabled,
+  children,
   ...props
-}: ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
+}: ComponentProps<'button'> &
+  VariantProps<typeof buttonVariants> & { pending?: boolean }) {
   return (
     <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
+      aria-busy={pending || undefined}
+      disabled={disabled || pending}
       className={twMerge(clsx(buttonVariants({ variant, size, className })))}
       {...props}
-    />
+    >
+      {pending && (
+        <Spinner className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+      )}
+      {pending ? (
+        <span className="inline-flex items-center gap-2 opacity-0">
+          {children}
+        </span>
+      ) : (
+        children
+      )}
+    </button>
   )
 }
 

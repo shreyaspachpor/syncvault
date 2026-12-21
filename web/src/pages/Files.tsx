@@ -1,53 +1,46 @@
 import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  FolderLock,
+  FolderPlus,
+  LayoutGrid,
+  List,
+  Lock,
+  Upload,
+} from 'lucide-react'
+import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { errorText, files, queryClient, reasonOf, sharedQuery } from '../api'
-import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
-import type { FileInfo } from '../gen/syncvault/v1/files_pb'
+import { errorText, files, sharedQuery } from '../api'
 import { Button } from '../components/button'
-import { ErrorText, Field, link, Modal } from '../ui'
-import { ago, fmtBytes } from '../format'
+import { Segment, SegmentedGroup } from '../components/segmented'
+import { Skeleton } from '../components/skeleton'
+import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import { downloadFile } from '../upload/download'
 import ResumeUploads from '../upload/ResumeUploads'
 import UploadPanel from '../upload/UploadPanel'
 import { startUploads } from '../upload/uploads'
 import { useUnlocked } from '../crypto/useUnlocked'
+import { ErrorText, Select, link } from '../ui'
 import { NewVaultDialog, UnlockDialog } from './Encryption'
+import { DeleteDialog, MoveDialog, NameDialog } from './FileDialogs'
+import FileRow, { listCols } from './FileRow'
+import { fileActions, type ActionContext, type Dialog } from './fileActions'
 import LinkDialog from './LinkDialog'
+import SelectionBar from './SelectionBar'
 import ShareDialog from './ShareDialog'
 import VersionHistory from './VersionHistory'
 
 type SortKey = 'name' | 'size' | 'modified'
-type Dialog =
-  | { kind: 'new' }
-  | { kind: 'vault' }
-  | { kind: 'unlock' }
-  | { kind: 'rename'; item: FileInfo }
-  | { kind: 'move'; items: FileInfo[] }
-  | { kind: 'delete'; items: FileInfo[] }
-  | { kind: 'history'; item: FileInfo }
-  | { kind: 'share'; item: FileInfo }
-  | { kind: 'link'; item: FileInfo }
 
-function nameError(e: unknown) {
-  switch (reasonOf(e)) {
-    case ErrorReason.NAME_INVALID:
-      return "That name isn't allowed. Names can't contain /, can't be . or .. and must be under 255 bytes."
-    case ErrorReason.NAME_TAKEN:
-      return 'Something with this name is already here (names ignore upper and lower case).'
-  }
-  return errorText(e)
-}
-
-const invalidate = () => queryClient.invalidateQueries({ queryKey: ['folder'] })
 const modified = (f: FileInfo) =>
   f.modifiedAt ? timestampDate(f.modifiedAt).getTime() : 0
 
@@ -61,6 +54,91 @@ function sorted(entries: FileInfo[], key: SortKey, asc: boolean) {
   return [...entries].sort(
     (a, b) =>
       Number(b.isDir) - Number(a.isDir) || (asc ? cmp(a, b) : cmp(b, a)),
+  )
+}
+
+const tiles = 'grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3'
+
+/** Placeholder with the same row heights and columns as the list, so nothing jumps when the folder arrives. */
+function LoadingFiles({ grid }: { grid: boolean }) {
+  const n = [0, 1, 2, 3, 4, 5, 6, 7]
+  return (
+    <div role="status">
+      <span className="sr-only">Loading…</span>
+      {grid ? (
+        <div className={tiles}>
+          {n.map((i) => (
+            <div
+              key={i}
+              className="rounded-xl border border-gray-200 p-2 dark:border-gray-800"
+            >
+              <Skeleton className="aspect-[4/3] rounded-lg" />
+              <Skeleton className="mx-1 mt-3 mb-2 h-4 w-2/3" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="divide-y divide-gray-200 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          {n.map((i) => (
+            <div
+              key={i}
+              className={`grid min-h-14 items-center gap-3 px-3 md:min-h-12 ${listCols}`}
+            >
+              <Skeleton className="size-4" />
+              <Skeleton className="h-4 w-1/2 max-w-64" />
+              <Skeleton className="hidden h-4 w-20 md:block" />
+              <Skeleton className="hidden h-4 w-12 justify-self-end md:block" />
+              <span />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EmptyFolder({
+  readOnly,
+  onPick,
+}: {
+  readOnly: boolean
+  onPick: () => void
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-gray-300 px-4 py-14 text-center dark:border-gray-700">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 96 72"
+        className="h-16 text-gray-400"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M8 22a6 6 0 0 1 6-6h18l8 8h42a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z" />
+        <rect
+          x="34"
+          y="30"
+          width="28"
+          height="22"
+          rx="3"
+          className="fill-white stroke-primary dark:fill-gray-950"
+        />
+        <path d="M40 38h16M40 44h10" className="stroke-primary" />
+      </svg>
+      <p className="max-w-sm text-sm text-gray-600 dark:text-gray-300">
+        {readOnly
+          ? 'This folder is empty.'
+          : 'This folder is empty. Drop files here or use Upload.'}
+      </p>
+      {!readOnly && (
+        <Button variant="outline" onClick={onPick}>
+          <Upload aria-hidden="true" />
+          Choose files
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -102,7 +180,6 @@ export default function Files() {
   const [notice, setNotice] = useState('')
   const rows = useRef<(HTMLLIElement | null)[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
-  const versionInput = useRef<HTMLInputElement>(null)
 
   const entries = sorted(q.data?.entries ?? [], sortKey, asc)
   const chosen = entries.filter((e) => selected.has(e.id))
@@ -219,59 +296,111 @@ export default function Files() {
     e.preventDefault()
   }
 
-  const path = q.data?.path ?? []
+  const ctx: ActionContext = {
+    ns,
+    shares,
+    share,
+    readOnly,
+    open: setDialog,
+    download: (id) => download.mutate(id),
+    downloading: download.isPending,
+    pickVersion: () => document.getElementById('new-version')?.click(),
+  }
   const grid = view === 'grid'
+  const path = q.data?.path ?? []
+  // Ancestors are links; the last one is the page title.
+  const crumbs = [
+    { key: 'root', name: 'My files', to: '/' },
+    ...(share
+      ? [{ key: 'share', name: share.mountName, to: `/f/${share.mountId}` }]
+      : []),
+    ...path.map((p) => ({ key: p.id, name: p.name, to: `/f/${p.id}` })),
+  ]
+  const loadingFolder = !!folderId && q.isPending
+
+  function sortBy(key: SortKey) {
+    if (key === sortKey) setAsc(!asc)
+    else {
+      setSortKey(key)
+      setAsc(true)
+    }
+  }
+  const head = (key: SortKey, label: string, end?: boolean) => (
+    <button
+      className={`inline-flex items-center gap-1 rounded text-[13px] font-medium outline-none hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-gray-100 ${end ? 'justify-self-end' : 'justify-self-start'} ${key === sortKey ? 'text-gray-900 dark:text-gray-100' : ''}`}
+      onClick={() => sortBy(key)}
+    >
+      {label}
+      {key === sortKey &&
+        (asc ? (
+          <ArrowUp aria-hidden="true" className="size-3" />
+        ) : (
+          <ArrowDown aria-hidden="true" className="size-3" />
+        ))}
+    </button>
+  )
 
   return (
-    <div className={chosen.length ? 'pb-24 sm:pb-0' : ''}>
-      <h1 className="mb-1 text-2xl font-bold">Files</h1>
-      <nav aria-label="Breadcrumb" className="mb-4 text-sm">
-        <ol className="flex flex-wrap items-center gap-1">
-          <li>
-            <Link to="/" className={link}>
-              My files
-            </Link>
-          </li>
-          {share && (
-            <li className="flex items-center gap-1">
-              <span aria-hidden="true">/</span>
-              {mount ? (
-                <span aria-current="page" className="font-medium">
-                  {share.mountName}
-                </span>
-              ) : (
-                <Link to={`/f/${share.mountId}`} className={link}>
-                  {share.mountName}
-                </Link>
-              )}
-            </li>
-          )}
-          {path.map((p, i) => (
-            <li key={p.id} className="flex items-center gap-1">
-              <span aria-hidden="true">/</span>
-              {i === path.length - 1 ? (
-                <span aria-current="page" className="font-medium">
-                  {p.name}
-                </span>
-              ) : (
-                <Link to={`/f/${p.id}`} className={link}>
-                  {p.name}
-                </Link>
-              )}
-            </li>
-          ))}
-        </ol>
-      </nav>
+    <div className={chosen.length ? 'pb-44 md:pb-20' : ''}>
+      <header className="mb-5">
+        <nav aria-label="Breadcrumb">
+          <ol className="flex flex-wrap items-center gap-x-1.5 text-2xl leading-9 font-semibold tracking-tight md:text-[28px]">
+            {loadingFolder ? (
+              <>
+                <li>
+                  <Link
+                    to="/"
+                    className="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100"
+                  >
+                    My files
+                  </Link>
+                </li>
+                <li aria-hidden="true">
+                  <Skeleton className="h-7 w-32" />
+                </li>
+              </>
+            ) : (
+              crumbs.map((c, i) => (
+                <li key={c.key} className="flex min-w-0 items-center gap-1.5">
+                  {i > 0 && (
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-5 shrink-0 text-gray-400"
+                    />
+                  )}
+                  {i === crumbs.length - 1 ? (
+                    <h1 aria-current="page" className="truncate">
+                      {c.name}
+                    </h1>
+                  ) : (
+                    <Link
+                      to={c.to}
+                      className="truncate rounded text-gray-500 outline-none hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-gray-100"
+                    >
+                      {c.name}
+                    </Link>
+                  )}
+                </li>
+              ))
+            )}
+          </ol>
+        </nav>
+        {share && share.role !== 'owner' && (
+          <p className="mt-1 text-sm text-gray-500">
+            Shared by {share.ownerDisplayName} · you can{' '}
+            {readOnly ? 'view and download' : 'edit'}
+          </p>
+        )}
+      </header>
 
-      {share && share.role !== 'owner' && (
-        <p className="mb-2 text-sm text-gray-600 dark:text-gray-400">
-          Shared by {share.ownerDisplayName} · you can{' '}
-          {readOnly ? 'view and download' : 'edit'}
-        </p>
-      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {!readOnly && (
-          <Button disabled={!ready} onClick={() => fileInput.current?.click()}>
+          <Button
+            className="max-md:px-3"
+            disabled={!ready}
+            onClick={() => fileInput.current?.click()}
+          >
+            <Upload aria-hidden="true" />
             Upload
           </Button>
         )}
@@ -290,7 +419,7 @@ export default function Files() {
           />
         )}
         <input
-          ref={versionInput}
+          id="new-version"
           type="file"
           aria-label="New version file"
           className="sr-only"
@@ -311,88 +440,99 @@ export default function Files() {
         {!readOnly && (
           <Button
             variant="outline"
+            className="max-md:px-3"
             disabled={!ready}
             onClick={() => setDialog({ kind: 'new' })}
           >
+            <FolderPlus aria-hidden="true" />
             New folder
           </Button>
         )}
         {!ns && !folderId && (
           <Button
             variant="outline"
+            className="max-md:px-3"
             onClick={() => setDialog({ kind: 'vault' })}
           >
+            <FolderLock aria-hidden="true" />
             New vault
           </Button>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <label className="text-sm" htmlFor="sort">
-            Sort by
-          </label>
-          <select
-            id="sort"
-            className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-700 dark:bg-gray-900"
+          <Select
+            aria-label="Sort by"
+            className="h-9! pointer-coarse:h-11!"
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
           >
             <option value="name">Name</option>
             <option value="size">Size</option>
             <option value="modified">Modified</option>
-          </select>
+          </Select>
           <Button
             variant="outline"
-            className="px-2"
+            size="icon"
             aria-label={asc ? 'Sort descending' : 'Sort ascending'}
+            title={asc ? 'Sort descending' : 'Sort ascending'}
             onClick={() => setAsc(!asc)}
           >
-            {asc ? '↑' : '↓'}
+            {asc ? (
+              <ArrowUp aria-hidden="true" />
+            ) : (
+              <ArrowDown aria-hidden="true" />
+            )}
           </Button>
-          {(['list', 'grid'] as const).map((v) => (
-            <Button
-              key={v}
-              variant="outline"
-              className={`px-2 ${view === v ? 'bg-gray-200 dark:bg-gray-800' : ''}`}
-              aria-pressed={view === v}
-              aria-label={v === 'list' ? 'List view' : 'Grid view'}
-              onClick={() => {
-                setView(v)
-                localStorage.setItem('sv.view', v)
-              }}
-            >
-              {v === 'list' ? '☰' : '▦'}
-            </Button>
-          ))}
+          <SegmentedGroup label="View">
+            {(['list', 'grid'] as const).map((v) => (
+              <Segment
+                key={v}
+                active={view === v}
+                aria-label={v === 'list' ? 'List view' : 'Grid view'}
+                title={v === 'list' ? 'List view' : 'Grid view'}
+                onClick={() => {
+                  setView(v)
+                  localStorage.setItem('sv.view', v)
+                }}
+              >
+                {v === 'list' ? (
+                  <List aria-hidden="true" />
+                ) : (
+                  <LayoutGrid aria-hidden="true" />
+                )}
+              </Segment>
+            ))}
+          </SegmentedGroup>
         </div>
       </div>
 
       {notice && (
         <p
           role="status"
-          className="mb-2 text-sm text-gray-600 dark:text-gray-400"
+          className="mb-3 text-sm text-gray-600 dark:text-gray-300"
         >
           {notice}
         </p>
       )}
       {share?.encrypted && (
-        <p
-          role="status"
-          className="mb-2 rounded-md border border-blue-200 bg-blue-50 p-2 text-sm dark:border-blue-900 dark:bg-blue-950"
-        >
-          🔒 End-to-end encrypted vault: file contents are encrypted on your
-          device and the server cannot read them. File names are not hidden.
-          {locked && (
-            <>
-              {' '}
-              It is locked.{' '}
-              <button
-                className={link}
-                onClick={() => setDialog({ kind: 'unlock' })}
-              >
-                Unlock to upload or download
-              </button>
-            </>
-          )}
-        </p>
+        <div className="mb-4 flex gap-2.5 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+          <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <p role="status">
+            End-to-end encrypted vault: file contents are encrypted on your
+            device and the server cannot read them. File names are not hidden.
+            {locked && (
+              <>
+                {' '}
+                It is locked.{' '}
+                <button
+                  className={`${link} text-inherit! underline`}
+                  onClick={() => setDialog({ kind: 'unlock' })}
+                >
+                  Unlock to upload or download
+                </button>
+              </>
+            )}
+          </p>
+        </div>
       )}
       <ResumeUploads />
       <UploadPanel />
@@ -402,184 +542,82 @@ export default function Files() {
       </ErrorText>
 
       {q.isPending ? (
-        <p role="status">Loading…</p>
+        <LoadingFiles grid={grid} />
       ) : entries.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-gray-300 p-8 text-center text-gray-500 dark:border-gray-700">
-          {readOnly
-            ? 'This folder is empty.'
-            : 'This folder is empty. Drop files here or use Upload.'}
-        </p>
+        <EmptyFolder
+          readOnly={readOnly}
+          onPick={() => fileInput.current?.click()}
+        />
       ) : (
-        <ul
-          role="grid"
-          aria-label="Files"
-          aria-multiselectable="true"
-          onKeyDown={onKey}
+        <div
           className={
             grid
-              ? 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3'
-              : 'divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800'
+              ? undefined
+              : 'rounded-xl border border-gray-200 dark:border-gray-800'
           }
         >
-          {entries.map((f, i) => {
-            const sel = selected.has(f.id)
-            const mounted = shares.find((s) => s.mountId === f.id)
-            return (
-              <li
+          {!grid && (
+            <div
+              className={`hidden h-10 items-center gap-3 rounded-t-xl border-b border-gray-200 bg-gray-50 px-3 text-gray-500 md:grid dark:border-gray-800 dark:bg-gray-900 ${listCols}`}
+            >
+              <span />
+              {head('name', 'Name')}
+              {head('modified', 'Modified')}
+              {head('size', 'Size', true)}
+              <span />
+            </div>
+          )}
+          <ul
+            role="grid"
+            aria-label="Files"
+            aria-multiselectable="true"
+            onKeyDown={onKey}
+            className={
+              grid ? tiles : 'divide-y divide-gray-200 dark:divide-gray-800'
+            }
+          >
+            {entries.map((f, i) => (
+              <FileRow
                 key={f.id}
-                ref={(el) => {
+                f={f}
+                grid={grid}
+                selected={selected.has(f.id)}
+                tabIndex={i === focusIdx ? 0 : -1}
+                mounted={shares.find((s) => s.mountId === f.id)}
+                actions={fileActions([f], ctx)}
+                rowRef={(el) => {
                   rows.current[i] = el
                 }}
-                role="row"
-                aria-label={f.name}
-                aria-selected={sel}
-                tabIndex={i === focusIdx ? 0 : -1}
-                onClick={(e) => clickRow(e, i)}
-                onDoubleClick={() => open(f)}
-                className={`flex cursor-default items-center gap-3 p-3 outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-blue-600 ${grid ? 'flex-col rounded-lg border border-gray-200 text-center dark:border-gray-800' : ''} ${sel ? 'bg-blue-50 dark:bg-blue-950' : ''}`}
-              >
-                <div role="gridcell" className={grid ? 'self-start' : ''}>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${f.name}`}
-                    tabIndex={-1}
-                    checked={sel}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={() => toggle(f.id)}
-                  />
-                </div>
-                <div
-                  role="gridcell"
-                  className={`min-w-0 ${grid ? '' : 'flex flex-1 items-center gap-3'}`}
-                >
-                  <span aria-hidden="true" className={grid ? 'text-4xl' : ''}>
-                    {f.isDir ? '📁' : '📄'}
-                  </span>
-                  {f.isDir ? (
-                    <Link
-                      to={`/f/${f.id}`}
-                      tabIndex={-1}
-                      className="block truncate font-medium hover:underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {f.name}
-                    </Link>
-                  ) : (
-                    <span className="block truncate font-medium">{f.name}</span>
-                  )}
-                  {mounted && (
-                    <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-100">
-                      {mounted.encrypted ? '🔒 Vault' : 'Shared'}
-                      {mounted.role !== 'owner' && ` · ${mounted.role}`}
-                    </span>
-                  )}
-                </div>
-                <div
-                  role="gridcell"
-                  className={`text-sm text-gray-500 ${grid ? '' : 'hidden w-48 shrink-0 text-right sm:block'}`}
-                >
-                  {f.isDir ? '' : fmtBytes(Number(f.size))}
-                  {!grid &&
-                    f.modifiedAt &&
-                    ` · ${ago(timestampDate(f.modifiedAt))}`}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      {chosen.length > 0 && (
-        <div
-          role="toolbar"
-          aria-label="Selection"
-          className="fixed inset-x-0 bottom-0 z-10 flex flex-wrap items-center gap-2 border-t border-gray-200 bg-white p-3 sm:static sm:mt-4 sm:rounded-lg sm:border dark:border-gray-800 dark:bg-gray-950"
-        >
-          <span className="mr-auto text-sm">{chosen.length} selected</span>
-          {chosen.length === 1 &&
-            chosen[0].isDir &&
-            (!ns || shares.some((s) => s.mountId === chosen[0].id)) && (
-              <Button
-                variant="outline"
-                onClick={() => setDialog({ kind: 'share', item: chosen[0] })}
-              >
-                Share
-              </Button>
-            )}
-          {chosen.length === 1 &&
-            !readOnly &&
-            !share?.encrypted &&
-            !shares.some((s) => s.mountId === chosen[0].id && s.encrypted) && (
-              <Button
-                variant="outline"
-                onClick={() => setDialog({ kind: 'link', item: chosen[0] })}
-              >
-                Get link
-              </Button>
-            )}
-          {chosen.length === 1 && !readOnly && (
-            <Button
-              variant="outline"
-              onClick={() => setDialog({ kind: 'rename', item: chosen[0] })}
-            >
-              Rename
-            </Button>
-          )}
-          {!readOnly && (
-            <Button
-              variant="outline"
-              onClick={() => setDialog({ kind: 'move', items: chosen })}
-            >
-              Move
-            </Button>
-          )}
-          {chosen.length === 1 && !chosen[0].isDir && (
-            <Button
-              variant="outline"
-              disabled={download.isPending}
-              onClick={() => download.mutate(chosen[0].id)}
-            >
-              {download.isPending ? 'Downloading…' : 'Download'}
-            </Button>
-          )}
-          {chosen.length === 1 && !chosen[0].isDir && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setDialog({ kind: 'history', item: chosen[0] })}
-              >
-                Version history
-              </Button>
-              {!readOnly && (
-                <Button
-                  variant="outline"
-                  onClick={() => versionInput.current?.click()}
-                >
-                  Upload new version
-                </Button>
-              )}
-            </>
-          )}
-          {!readOnly && (
-            <Button
-              variant="destructive"
-              onClick={() => setDialog({ kind: 'delete', items: chosen })}
-            >
-              Delete
-            </Button>
-          )}
-          <button className={link} onClick={() => setSelected(new Set())}>
-            Clear selection
-          </button>
+                onRowClick={(e) => clickRow(e, i)}
+                onOpen={() => open(f)}
+                onToggle={() => toggle(f.id)}
+                onSelectOnly={() => {
+                  setFocusIdx(i)
+                  setSelected(new Set([f.id]))
+                }}
+              />
+            ))}
+          </ul>
         </div>
       )}
 
-      {dragging && (
+      {chosen.length > 0 && (
+        <SelectionBar
+          count={chosen.length}
+          actions={fileActions(chosen, ctx)}
+          onClear={() => setSelected(new Set())}
+        />
+      )}
+
+      {dragging && !readOnly && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center bg-blue-600/20 text-xl font-semibold text-blue-900 dark:text-blue-100"
+          className="pointer-events-none fixed inset-0 z-30 bg-white/85 p-3 dark:bg-gray-950/85"
         >
-          Drop files to upload
+          <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+            <Upload className="size-10" strokeWidth={1.5} />
+            <p className="text-xl font-semibold">Drop files to upload</p>
+          </div>
         </div>
       )}
 
@@ -631,211 +669,5 @@ export default function Files() {
         />
       )}
     </div>
-  )
-}
-
-function NameDialog({
-  dialog,
-  parentId,
-  namespaceId,
-  onClose,
-}: {
-  dialog: { kind: 'new' } | { kind: 'rename'; item: FileInfo }
-  parentId: string
-  namespaceId: string
-  onClose: () => void
-}) {
-  const [name, setName] = useState(
-    dialog.kind === 'rename' ? dialog.item.name : '',
-  )
-  const m = useMutation({
-    mutationFn: async (n: string) => {
-      const idempotencyKey = crypto.randomUUID()
-      if (dialog.kind === 'rename')
-        await files.move({
-          fileId: dialog.item.id,
-          newParentId: dialog.item.parentId,
-          newName: n,
-          idempotencyKey,
-        })
-      else
-        await files.createFolder({
-          namespaceId,
-          parentId,
-          name: n,
-          idempotencyKey,
-        })
-    },
-    onSuccess: () => {
-      invalidate()
-      onClose()
-    },
-  })
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    m.mutate(name.trim())
-  }
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={
-        dialog.kind === 'rename' ? `Rename ${dialog.item.name}` : 'New folder'
-      }
-    >
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        <Field
-          label="Name"
-          required
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <ErrorText>{m.error && nameError(m.error)}</ErrorText>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={m.isPending}>
-            {dialog.kind === 'rename' ? 'Save' : 'Create'}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
-
-/** Moves stay inside the current namespace (own files or one share). */
-function MoveDialog({
-  items,
-  namespaceId,
-  rootName,
-  onClose,
-  onDone,
-}: {
-  items: FileInfo[]
-  namespaceId: string
-  rootName: string
-  onClose: () => void
-  onDone: () => void
-}) {
-  const [dest, setDest] = useState('')
-  const q = useQuery({
-    queryKey: ['folder', dest, namespaceId],
-    queryFn: () => files.listFolder({ namespaceId, folderId: dest }),
-  })
-  const m = useMutation({
-    mutationFn: async () => {
-      for (const it of items)
-        await files.move({
-          fileId: it.id,
-          newParentId: dest,
-          newName: it.name,
-          idempotencyKey: crypto.randomUUID(),
-        })
-    },
-    onSuccess: () => {
-      invalidate()
-      onDone()
-      onClose()
-    },
-  })
-  const moving = new Set(items.map((i) => i.id))
-  const path = q.data?.path ?? []
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Move ${items.length === 1 ? items[0].name : `${items.length} items`}`}
-    >
-      <nav
-        aria-label="Destination folder"
-        className="mb-2 flex flex-wrap gap-1 text-sm"
-      >
-        <button className={link} onClick={() => setDest('')}>
-          {rootName}
-        </button>
-        {path.map((p) => (
-          <span key={p.id} className="flex gap-1">
-            <span aria-hidden="true">/</span>
-            <button className={link} onClick={() => setDest(p.id)}>
-              {p.name}
-            </button>
-          </span>
-        ))}
-      </nav>
-      <ul className="mb-3 max-h-60 overflow-auto rounded-md border border-gray-200 dark:border-gray-800">
-        {q.data?.entries
-          .filter((e) => e.isDir && !moving.has(e.id))
-          .map((e) => (
-            <li key={e.id}>
-              <button
-                className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600 dark:hover:bg-gray-800"
-                onClick={() => setDest(e.id)}
-              >
-                📁 {e.name}
-              </button>
-            </li>
-          ))}
-      </ul>
-      <ErrorText>{m.error && nameError(m.error)}</ErrorText>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button disabled={m.isPending} onClick={() => m.mutate()}>
-          Move here
-        </Button>
-      </div>
-    </Modal>
-  )
-}
-
-function DeleteDialog({
-  items,
-  onClose,
-  onDone,
-}: {
-  items: FileInfo[]
-  onClose: () => void
-  onDone: () => void
-}) {
-  const m = useMutation({
-    mutationFn: async () => {
-      for (const it of items)
-        await files.delete({
-          fileId: it.id,
-          idempotencyKey: crypto.randomUUID(),
-        })
-    },
-    onSuccess: () => {
-      invalidate()
-      onDone()
-      onClose()
-    },
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Delete ${items.length === 1 ? items[0].name : `${items.length} items`}?`}
-    >
-      <p className="mb-2 text-sm">
-        Folders are deleted with everything inside them.
-      </p>
-      <ErrorText>{m.error && errorText(m.error)}</ErrorText>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          variant="destructive"
-          disabled={m.isPending}
-          onClick={() => m.mutate()}
-        >
-          {m.isPending ? 'Deleting…' : 'Delete'}
-        </Button>
-      </div>
-    </Modal>
   )
 }

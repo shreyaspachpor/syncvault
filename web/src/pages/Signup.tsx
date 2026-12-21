@@ -79,12 +79,8 @@ export default function Signup() {
           />
         )}
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={m.isPending}>
-          {m.isPending
-            ? 'Creating account…'
-            : usePassword
-              ? 'Create account'
-              : 'Create account with a passkey'}
+        <Button type="submit" pending={m.isPending}>
+          {usePassword ? 'Create account' : 'Create account with a passkey'}
         </Button>
       </form>
       {!usePassword && (
@@ -99,7 +95,7 @@ export default function Signup() {
           Use a password instead
         </button>
       )}
-      <p className="text-sm">
+      <p className="text-sm text-gray-600 dark:text-gray-300">
         Already have an account?{' '}
         <Link to="/login" className={link}>
           Sign in
