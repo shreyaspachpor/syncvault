@@ -374,6 +374,11 @@ func (e *Engine) upload(ctx context.Context, p string, st fs.FileInfo, ent local
 	}
 	// The server kept someone else's newer version and stored ours as a conflicted copy next to it.
 	cp := join(parent(p), f.GetName())
+	if _, err := e.fs.Stat(e.abs(cp)); err == nil { // an older copy the server has not seen has this name: never overwrite it
+		if err := e.moveAside(cp); !errors.Is(err, errMovedAside) {
+			return err
+		}
+	}
 	if err := e.fs.Rename(e.abs(p), e.abs(cp)); err != nil {
 		return err
 	}
@@ -653,10 +658,10 @@ func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
 	return false, nil
 }
 
-// errMovedAside ends handling of a path whose folder was renamed locally; the new path is queued instead.
-var errMovedAside = errors.New("folder renamed to a conflicted copy")
+// errMovedAside ends handling of a path that was renamed locally; the new path is queued instead.
+var errMovedAside = errors.New("renamed to a conflicted copy")
 
-// moveAside renames the unsynced local folder p, whose name the server already has for something else
+// moveAside renames the unsynced local file or folder p, whose name the server already has for something else
 // (as on a case-sensitive disk holding both "B" and "b"), to a conflicted-copy name and queues it.
 func (e *Engine) moveAside(p string) error {
 	now := e.clock.Now()
