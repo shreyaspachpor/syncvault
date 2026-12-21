@@ -57,7 +57,9 @@ export function AuthCard({
     <main className="flex min-h-screen items-center justify-center p-4">
       <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-gray-200 p-6 dark:border-gray-800">
         <div>
-          <p className="text-sm font-semibold text-blue-600 dark:text-blue-400">SyncVault</p>
+          <p className="text-sm font-semibold text-blue-600 dark:text-blue-400">
+            SyncVault
+          </p>
           <h1 className="text-2xl font-bold">{title}</h1>
         </div>
         {children}
