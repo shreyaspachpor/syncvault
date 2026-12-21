@@ -28,7 +28,9 @@ cat >"$T/bin/date" <<'X'
 #!/bin/sh
 cat "$T/month"
 X
+chmod +x "$T"/bin/*
 export T
+[ "$(PATH=$T/bin:$PATH command -v docker)" = "$T/bin/docker" ] || { echo "stubs are not used, stopping"; exit 1; }
 
 tx() { echo "$1" >"$T/net/eth0/statistics/tx_bytes"; }
 month() { echo "$1" >"$T/month"; }
