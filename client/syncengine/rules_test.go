@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shreyaspachpor/syncvault/pkg/names"
 )
 
 // One test per row of the spec's conflict rules table (rows 1 and 6 are also covered by
@@ -81,6 +83,37 @@ func TestRuleNewFileNameTaken(t *testing.T) {
 	tr := converged(t, a, b)
 	if len(tr) != 2 || !slices.Contains(tr, "same.txt=from B") || !strings.HasSuffix(tr[0], ").txt=from A") {
 		t.Fatalf("tree %v", tr)
+	}
+}
+
+// The server picks the conflicted-copy name, and an older copy that never synced may already have it on this disk.
+func TestConflictedCopyNeverOverwritesAnUnsyncedOne(t *testing.T) {
+	s, a, b := newWorld(t)
+	settle(t, s, a, b)
+	b.write("notes.md", "from B")
+	settle(t, s, b) // A has not seen it yet
+	a.write("notes.md", "newer")
+	f, err := a.fs.Create("/sync/" + names.Conflict("notes.md", "A", s.clock.Now(), 1)) // no event: not queued yet
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.Write([]byte("older"))
+	_ = f.Close()
+	a.e.mu.Lock()
+	a.e.remoteDirty = false // A uploads before it pulls
+	a.e.mu.Unlock()
+	if _, err := a.e.Step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, s, a, b)
+	var got []string
+	for _, x := range converged(t, a, b) {
+		_, content, _ := strings.Cut(x, "=")
+		got = append(got, content)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"from B", "newer", "older"}) {
+		t.Fatalf("contents %v", got)
 	}
 }
 
