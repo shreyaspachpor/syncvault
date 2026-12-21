@@ -80,10 +80,19 @@ test('share a folder as viewer, then editor, then leave', async ({
   await row(owner, 'Team').getByRole('link', { name: 'Team' }).click()
   await expect(row(owner, 'plan.txt')).toBeVisible()
 
+  // Until the share list arrives the page cannot know where an upload belongs, so Upload waits for it.
+  await member.route('**/ListSharedWithMe*', async (route) => {
+    await new Promise((r) => setTimeout(r, 1000))
+    await route.continue()
+  })
   await member.reload()
-  await expect(
-    member.getByRole('button', { name: 'Upload', exact: true }),
-  ).toBeVisible()
+  const uploadButton = member.getByRole('button', {
+    name: 'Upload',
+    exact: true,
+  })
+  await expect(uploadButton).toBeDisabled()
+  await expect(uploadButton).toBeEnabled()
+  await member.unroute('**/ListSharedWithMe*')
   await upload(member, 'notes.txt', 'from the member')
   await expect(row(owner, 'notes.txt')).toBeVisible(LIVE)
 
