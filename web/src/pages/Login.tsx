@@ -10,7 +10,8 @@ import {
   passkeysSupported,
   signedIn,
 } from '../api'
-import { AuthCard, ErrorText, Field, link, primary, secondary } from '../ui'
+import { Button } from '../components/button'
+import { AuthCard, ErrorText, Field, link } from '../ui'
 
 const loginErrors = {
   [Code.Unauthenticated]: 'Invalid email or password.',
@@ -56,9 +57,9 @@ export default function Login() {
     <AuthCard title="Sign in">
       {passkeysSupported && (
         <>
-          <button
+          <Button
             type="button"
-            className={primary}
+
             disabled={busy}
             onClick={() => {
               pw.reset()
@@ -68,7 +69,7 @@ export default function Login() {
             {passkey.isPending
               ? 'Waiting for passkey…'
               : 'Sign in with a passkey'}
-          </button>
+          </Button>
           <p className="text-center text-xs text-gray-500">
             or use your password
           </p>
@@ -92,13 +93,13 @@ export default function Login() {
           onChange={(e) => setPassword(e.target.value)}
         />
         <ErrorText>{error}</ErrorText>
-        <button
+        <Button
           type="submit"
-          className={passkeysSupported ? secondary : primary}
+          variant={passkeysSupported ? 'outline' : 'default'}
           disabled={busy}
         >
           {pw.isPending ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
       </form>
       <p className="text-sm">
         New here?{' '}

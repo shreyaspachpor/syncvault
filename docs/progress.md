@@ -442,3 +442,12 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - On Windows, stopping a share's file watcher silenced the watcher of the whole sync folder (`syncthing/notify` mishandles stopping a nested watch), so local edits waited for the hourly rescan after any share was renamed, left or changed role. Shares no longer have their own watcher; the root's watcher passes their events on.
 
 **Tests:** `TestSharedFolderOnDesktop` now renames in two steps, which fails every time without the first fix, and deletes a share locally, which failed on Windows without the second.
+
+## Web theme, shadcn buttons, ARM images (2026-12-21)
+
+- Colors: "graphite and teal" (user's choice), set once in `web/src/index.css` by redefining Tailwind's gray and blue. Public link pages use the same colors. Text pairs checked at 4.5:1 or better.
+- Settings has Automatic, Light and Dark. The choice is kept per browser (`localStorage`), and Automatic follows the device.
+- Buttons use shadcn/ui's Button (`web/src/components/button.tsx`, asked for by the user). New dependencies: `class-variance-authority`, `clsx`, `tailwind-merge`. The registry's current file imports a package named `cn`, which was not installed; `asChild` (radix-ui) was left out because nothing needs it. Text links stay as they were.
+- Uploads wait until a shared folder has loaded; before, one started too early went to the wrong parent and failed.
+- Production images cross-compile for ARM (`docker buildx build --platform linux/arm64`).
+- Known gap: the web app has no manifest or service worker, so it is not an installable PWA, although the README and the spec say so.

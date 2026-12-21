@@ -8,10 +8,6 @@ import {
 
 const focus =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600'
-export const btn = `inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium disabled:opacity-60 ${focus}`
-export const primary = `${btn} bg-blue-600 text-white hover:bg-blue-700`
-export const secondary = `${btn} border border-gray-300 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800`
-export const danger = `${btn} bg-red-600 text-white hover:bg-red-700`
 export const link = `rounded text-sm text-blue-700 underline hover:no-underline dark:text-blue-400 ${focus}`
 export const input = `w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900 ${focus}`
 
@@ -61,7 +57,7 @@ export function AuthCard({
     <main className="flex min-h-screen items-center justify-center p-4">
       <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-gray-200 p-6 dark:border-gray-800">
         <div>
-          <p className="text-sm font-semibold text-blue-600">SyncVault</p>
+          <p className="text-sm font-semibold text-blue-600 dark:text-blue-400">SyncVault</p>
           <h1 className="text-2xl font-bold">{title}</h1>
         </div>
         {children}

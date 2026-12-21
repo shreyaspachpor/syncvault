@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { errorText, queryClient, sharedQuery, shares } from '../api'
-import { ErrorText, link, secondary } from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, link } from '../ui'
 
 /** Folders other people shared with the caller. */
 export default function Shared() {
@@ -44,13 +45,13 @@ export default function Shared() {
                   From {f.ownerDisplayName} · {f.role}
                 </span>
               </span>
-              <button
-                className={secondary}
+              <Button
+                variant="outline"
                 disabled={leave.isPending}
                 onClick={() => leave.mutate(f.namespaceId)}
               >
                 Leave
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

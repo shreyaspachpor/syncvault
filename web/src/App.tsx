@@ -26,7 +26,9 @@ import Settings from './pages/Settings'
 import Shared from './pages/Shared'
 import Signup from './pages/Signup'
 import Trash from './pages/Trash'
-import { btn, ErrorText, primary, secondary } from './ui'
+import { twMerge } from 'tailwind-merge'
+import { Button, buttonVariants } from './components/button'
+import { ErrorText } from './ui'
 
 function Loading() {
   return (
@@ -94,15 +96,11 @@ function AddPasskeyPrompt() {
       </p>
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div className="flex flex-wrap gap-2">
-        <button
-          className={primary}
-          disabled={m.isPending}
-          onClick={() => m.mutate()}
-        >
+        <Button disabled={m.isPending} onClick={() => m.mutate()}>
           {m.isPending ? 'Waiting for passkey…' : 'Add a passkey'}
-        </button>
-        <button
-          className={secondary}
+        </Button>
+        <Button
+          variant="outline"
           onClick={() => {
             localStorage.setItem('sv.passkey_prompt_dismissed', '1')
             sessionStorage.removeItem('sv.offer_passkey')
@@ -110,14 +108,14 @@ function AddPasskeyPrompt() {
           }}
         >
           Not now
-        </button>
+        </Button>
       </div>
     </section>
   )
 }
 
 const navLink = ({ isActive }: { isActive: boolean }) =>
-  `${btn} px-3 ${isActive ? 'bg-gray-200 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-900'}`
+  twMerge(buttonVariants({ variant: isActive ? 'secondary' : 'ghost' }), 'px-3')
 
 function LiveIndicator() {
   const status = useLiveStatus()
@@ -172,8 +170,8 @@ function Shell() {
             Settings
           </NavLink>
         </nav>
-        <button
-          className={secondary}
+        <Button
+          variant="outline"
           disabled={signingOut}
           onClick={() => {
             setSigningOut(true)
@@ -181,7 +179,7 @@ function Shell() {
           }}
         >
           Sign out
-        </button>
+        </Button>
       </header>
       <main className="mx-auto max-w-5xl p-4">
         <AddPasskeyPrompt />

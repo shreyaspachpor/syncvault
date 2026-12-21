@@ -11,7 +11,8 @@ import {
   unlock,
 } from '../crypto/keys'
 import { useUnlocked } from '../crypto/useUnlocked'
-import { ErrorText, Field, link, Modal, primary, secondary } from '../ui'
+import { Button, buttonVariants } from '../components/button'
+import { ErrorText, Field, link, Modal } from '../ui'
 
 /** Plain-language statement shown wherever a recovery key is created. */
 const LOSS =
@@ -42,8 +43,8 @@ function RecoveryKeyDialog({
         {LOSS}
       </p>
       <div className="mb-3 flex gap-2">
-        <button
-          className={secondary}
+        <Button
+          variant="outline"
           onClick={() =>
             navigator.clipboard
               ?.writeText(recoveryKey)
@@ -51,9 +52,9 @@ function RecoveryKeyDialog({
           }
         >
           {copied ? 'Copied' : 'Copy'}
-        </button>
+        </Button>
         <a
-          className={secondary}
+          className={buttonVariants({ variant: 'outline' })}
           download="syncvault-recovery-key.txt"
           href={`data:text/plain;charset=utf-8,${encodeURIComponent(`SyncVault recovery key\n${recoveryKey}\n`)}`}
         >
@@ -69,9 +70,9 @@ function RecoveryKeyDialog({
         I have saved my recovery key
       </label>
       <div className="flex justify-end">
-        <button className={primary} disabled={!saved} onClick={onDone}>
+        <Button disabled={!saved} onClick={onDone}>
           Done
-        </button>
+        </Button>
       </div>
     </Modal>
   )
@@ -123,9 +124,9 @@ function Setup() {
         />
         <ErrorText>{m.error && errorText(m.error)}</ErrorText>
         <div>
-          <button type="submit" className={primary} disabled={m.isPending}>
+          <Button type="submit" disabled={m.isPending}>
             {m.isPending ? 'Setting up…' : 'Set up encryption'}
-          </button>
+          </Button>
         </div>
       </form>
       {recovery && (
@@ -185,9 +186,9 @@ export function UnlockForm({ onDone }: { onDone?: () => void }) {
       />
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div>
-        <button type="submit" className={primary} disabled={m.isPending}>
+        <Button type="submit" disabled={m.isPending}>
           {m.isPending ? 'Unlocking…' : 'Unlock'}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -219,9 +220,9 @@ function NewPassphrase({ onDone }: { onDone?: () => void }) {
       />
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div className="flex items-center gap-3">
-        <button type="submit" className={primary} disabled={m.isPending}>
+        <Button type="submit" disabled={m.isPending}>
           Change passphrase
-        </button>
+        </Button>
         {m.isSuccess && (
           <span role="status" className="text-sm text-green-700">
             Passphrase changed. Your recovery key still works.
@@ -256,9 +257,9 @@ export default function Encryption() {
         sign out.
       </p>
       <div>
-        <button className={secondary} onClick={lock}>
+        <Button variant="outline" onClick={lock}>
           Lock now
-        </button>
+        </Button>
       </div>
       <NewPassphrase />
     </>
@@ -284,9 +285,9 @@ export function UnlockDialog({ onClose }: { onClose: () => void }) {
         <UnlockForm onDone={onClose} />
       )}
       <div className="mt-3 flex justify-end">
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
     </Modal>
   )
@@ -326,12 +327,12 @@ export function NewVaultDialog({ onClose }: { onClose: () => void }) {
         />
         <ErrorText>{m.error && errorText(m.error)}</ErrorText>
         <div className="flex justify-end gap-2">
-          <button type="button" className={secondary} onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
-          </button>
-          <button type="submit" className={primary} disabled={m.isPending}>
+          </Button>
+          <Button type="submit" disabled={m.isPending}>
             {m.isPending ? 'Creating…' : 'Create vault'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

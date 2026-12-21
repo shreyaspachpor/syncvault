@@ -10,7 +10,8 @@ import {
   passkeysSupported,
   signedIn,
 } from '../api'
-import { AuthCard, ErrorText, Field, link, primary } from '../ui'
+import { Button } from '../components/button'
+import { AuthCard, ErrorText, Field, link } from '../ui'
 
 export default function Signup() {
   const [usePassword, setUsePassword] = useState(!passkeysSupported)
@@ -78,13 +79,13 @@ export default function Signup() {
           />
         )}
         <ErrorText>{error}</ErrorText>
-        <button type="submit" className={primary} disabled={m.isPending}>
+        <Button type="submit" disabled={m.isPending}>
           {m.isPending
             ? 'Creating account…'
             : usePassword
               ? 'Create account'
               : 'Create account with a passkey'}
-        </button>
+        </Button>
       </form>
       {!usePassword && (
         <button

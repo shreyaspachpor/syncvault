@@ -4,7 +4,8 @@ import { useState, type FormEvent } from 'react'
 import { errorText, links, queryClient } from '../api'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { Link } from '../gen/syncvault/v1/link_pb'
-import { ErrorText, Field, input, link, Modal, primary, secondary } from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, Field, input, link, Modal } from '../ui'
 
 function describe(l: Link) {
   const parts = [l.hasPassword ? 'Password' : 'No password']
@@ -85,14 +86,13 @@ export default function LinkDialog({
               value={url}
               onFocus={(e) => e.target.select()}
             />
-            <button
-              className={primary}
+            <Button
               onClick={() =>
                 navigator.clipboard.writeText(url).then(() => setCopied(true))
               }
             >
               {copied ? 'Copied' : 'Copy'}
-            </button>
+            </Button>
           </div>
           <button className={`${link} self-start`} onClick={() => setUrl('')}>
             Create another link
@@ -122,13 +122,13 @@ export default function LinkDialog({
             value={maxDownloads}
             onChange={(e) => setMaxDownloads(e.target.value)}
           />
-          <button
+          <Button
             type="submit"
-            className={`${primary} self-start`}
+            className="self-start"
             disabled={create.isPending}
           >
             Create link
-          </button>
+          </Button>
         </form>
       )}
 
@@ -157,9 +157,9 @@ export default function LinkDialog({
       )}
       <ErrorText>{err && errorText(err)}</ErrorText>
       <div className="flex justify-end">
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Done
-        </button>
+        </Button>
       </div>
     </Modal>
   )
