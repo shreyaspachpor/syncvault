@@ -43,18 +43,19 @@ const (
 // Public serves GET /s/{token} and POST /s/{token}/unlock: plain HTML, no login, no JavaScript. Anything the link
 // does not allow (unknown, revoked, expired, used up, deleted, outside the shared folder) is a bare 404.
 type Public struct {
-	q      *db.Queries
-	blob   storage.Blob
-	vk     *realtime.Valkey
-	log    *slog.Logger
-	key    []byte // HMAC key of the unlock cookie
-	secure bool   // set Secure on the cookie (HTTPS deployments)
+	q            *db.Queries
+	blob         storage.Blob
+	vk           *realtime.Valkey
+	log          *slog.Logger
+	key          []byte // HMAC key of the unlock cookie
+	trustedProxy string // TRUSTED_PROXY, for the client IP
+	secure       bool   // set Secure on the cookie (HTTPS deployments)
 }
 
 // NewPublic returns the public link handler. secret is the server's JWT secret; the cookie key is derived from it.
-func NewPublic(pool *pgxpool.Pool, blob storage.Blob, vk *realtime.Valkey, log *slog.Logger, secret []byte, secure bool) http.Handler {
+func NewPublic(pool *pgxpool.Pool, blob storage.Blob, vk *realtime.Valkey, log *slog.Logger, secret []byte, trustedProxy string, secure bool) http.Handler {
 	k := sha256.Sum256(append([]byte("syncvault public-link unlock\x00"), secret...))
-	p := &Public{q: db.New(pool), blob: blob, vk: vk, log: log, key: k[:], secure: secure}
+	p := &Public{q: db.New(pool), blob: blob, vk: vk, log: log, key: k[:], trustedProxy: trustedProxy, secure: secure}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /s/{token}", p.page)
 	mux.HandleFunc("POST /s/{token}/unlock", p.unlock)
@@ -113,7 +114,7 @@ func (p *Public) unlocked(r *http.Request, linkID string) bool {
 }
 
 func (p *Public) allow(w http.ResponseWriter, r *http.Request, what string, limit int) bool {
-	ok, err := auth.Allow(r.Context(), p.vk, "rl:ip:"+auth.PeerIP(r.RemoteAddr)+":"+what, limit)
+	ok, err := auth.Allow(r.Context(), p.vk, "rl:ip:"+auth.ClientIP(r.Context(), p.trustedProxy, r.RemoteAddr, r.Header)+":"+what, limit)
 	if err != nil {
 		p.log.ErrorContext(r.Context(), "rate limiter unavailable", "err", err)
 		http.Error(w, "Temporarily unavailable", http.StatusServiceUnavailable)

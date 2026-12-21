@@ -136,6 +136,11 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, req *connect.Req
 		if err != nil {
 			return nil, err
 		}
+		if full, err := users.Full(ctx, s.pool, s.MaxAccounts); err != nil {
+			return nil, Internal(ctx, s.log, err)
+		} else if full { // refuse before anyone creates a passkey for an account that cannot exist
+			return nil, errAccountLimit()
+		}
 		taken, err := s.q.EmailTaken(ctx, email)
 		if err != nil {
 			return nil, Internal(ctx, s.log, err)
@@ -194,6 +199,11 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, req *connect.Re
 	default:
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("passkey challenge does not belong to this request"))
 	}
+	if c.Purpose == "signup" { // the account is created in this step, so this is the one that counts
+		if err := s.allowSignup(ctx, s.clientIP(ctx, req.Peer(), req.Header())); err != nil {
+			return nil, err
+		}
+	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes([]byte(m.GetCredentialJson()))
 	if err != nil {
 		return nil, invalid("invalid passkey response")
@@ -210,7 +220,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, req *connect.Re
 	} else {
 		var d db.Device
 		err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
-			if _, err := users.Create(ctx, q, c.UserID, c.Email, nil, c.DisplayName, s.Quota); err != nil {
+			if _, err := users.Create(ctx, q, c.UserID, c.Email, nil, c.DisplayName, s.Quota, s.MaxAccounts); err != nil {
 				return err
 			}
 			if err := q.CreatePasskey(ctx, pk); err != nil {
@@ -226,6 +236,9 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, req *connect.Re
 	}
 	if errors.Is(err, users.ErrEmailTaken) {
 		return nil, emailTaken()
+	}
+	if errors.Is(err, users.ErrAccountLimit) {
+		return nil, errAccountLimit()
 	}
 	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("this passkey is already registered"))
