@@ -442,3 +442,13 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - On Windows, stopping a share's file watcher silenced the watcher of the whole sync folder (`syncthing/notify` mishandles stopping a nested watch), so local edits waited for the hourly rescan after any share was renamed, left or changed role. Shares no longer have their own watcher; the root's watcher passes their events on.
 
 **Tests:** `TestSharedFolderOnDesktop` now renames in two steps, which fails every time without the first fix, and deletes a share locally, which failed on Windows without the second.
+
+## Live demo and limits for strangers (2026-12-21)
+
+- The demo runs on one AWS t4g.small at https://vaultzen.duckdns.org. Production images cross-compile for ARM.
+- Rate limits used Caddy's address for every visitor, so all visitors shared one login limit. `TRUSTED_PROXY` (fixed to `caddy` in the production compose file) now takes the visitor's address from the last `X-Forwarded-For` entry, and only when the peer really is that host.
+- `MAX_ACCOUNTS` and `SIGNUP_LIMIT_PER_HOUR` limit password and passkey sign-ups (0 = off, the default). The count runs behind an advisory lock, so concurrent sign-ups cannot overshoot. The demo allows 10 accounts, 3 sign-ups an hour per address and 250 MiB per new account.
+- `deploy/egress-cap.sh` stops Caddy at 80 GB sent in a month and limits the server to 100 Mbit/s, because AWS bills traffic above 100 GB.
+- The nightly simulator runs had never started, because of GitHub's billing block; they start now that the repository is public. The first real one found a lost edit (seed 61585), fixed separately.
+- Uploads wait until a shared folder has loaded; before, one started too early went to the wrong parent and failed.
+- Known gaps: no off-site backups, file contents are not backed up, and unfinished uploads count against no quota until garbage collection removes them after 48 hours.
