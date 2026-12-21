@@ -336,13 +336,15 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{{.Title}} · SyncVault</title>
 <style>
-body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#f6f7f9;color:#1c1e21}
-main{max-width:40rem;margin:3rem auto;padding:1.5rem;background:#fff;border:1px solid #e3e5e8;border-radius:.75rem}
-h1{font-size:1.25rem;margin:0 0 1rem;word-break:break-word}p.brand{color:#6b7280;font-size:.85rem;margin:0 0 1.5rem}
-a{color:#2563eb}.btn{display:inline-block;padding:.6rem 1.1rem;border-radius:.5rem;background:#2563eb;color:#fff;text-decoration:none;border:0;font:inherit;cursor:pointer}
-ul{list-style:none;padding:0;margin:0}li{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0;border-top:1px solid #eef0f2}
-.meta{color:#6b7280;font-size:.85rem;white-space:nowrap}input{font:inherit;padding:.55rem;border:1px solid #cfd3d8;border-radius:.5rem;width:100%;box-sizing:border-box;margin:.5rem 0 1rem}
-.err{color:#b91c1c}
+/* Graphite and teal, as in web/src/index.css; follows the device. */
+:root{color-scheme:light dark}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:light-dark(#f8f9f9,#191b1b);color:light-dark(#232626,#f0f1f1)}
+main{max-width:40rem;margin:3rem auto;padding:1.5rem;background:light-dark(#fff,#232626);border:1px solid light-dark(#e5e6e6,#303333);border-radius:.75rem}
+h1{font-size:1.25rem;margin:0 0 1rem;word-break:break-word}p.brand{color:light-dark(#686c6c,#979c9c);font-size:.85rem;margin:0 0 1.5rem}
+a{color:light-dark(#284b63,#8cc0c2)}.btn{display:inline-block;padding:.6rem 1.1rem;border-radius:.5rem;background:#3c6e71;color:#fff;text-decoration:none;border:0;font:inherit;cursor:pointer}
+ul{list-style:none;padding:0;margin:0}li{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0;border-top:1px solid light-dark(#e5e6e6,#303333)}
+.meta{color:light-dark(#686c6c,#979c9c);font-size:.85rem;white-space:nowrap}input{font:inherit;padding:.55rem;border:1px solid light-dark(#d9d9d9,#474a4b);border-radius:.5rem;width:100%;box-sizing:border-box;margin:.5rem 0 1rem}
+.err{color:light-dark(#b3403a,#e58f89)}
 </style></head><body><main>
 <p class="brand">Shared with SyncVault</p>
 {{if .Locked}}

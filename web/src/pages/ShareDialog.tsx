@@ -6,16 +6,8 @@ import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
 import { grantAccess, removeVaultMember, rotateVault } from '../crypto/keys'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { SharedFolder } from '../gen/syncvault/v1/share_pb'
-import {
-  danger,
-  ErrorText,
-  Field,
-  input,
-  link,
-  Modal,
-  primary,
-  secondary,
-} from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, Field, input, link, Modal } from '../ui'
 
 const refresh = () => {
   for (const key of ['shared', 'members', 'folder'])
@@ -133,13 +125,13 @@ export default function ShareDialog({
                 <option value="editor">Editor (can change files)</option>
               </select>
             </label>
-            <button
+            <Button
               type="submit"
-              className={primary}
+
               disabled={invite.isPending}
             >
               Invite
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -204,13 +196,13 @@ export default function ShareDialog({
       {share?.encrypted &&
         (share.role === 'owner' || share.role === 'editor') && (
           <div className="mb-3 text-sm">
-            <button
-              className={secondary}
+            <Button
+              variant="outline"
               disabled={rotate.isPending}
               onClick={() => rotate.mutate()}
             >
               Rotate key
-            </button>
+            </Button>
             {rotate.isSuccess && (
               <span
                 role="status"
@@ -223,17 +215,17 @@ export default function ShareDialog({
         )}
       <div className="flex justify-end gap-2">
         {!owner && (
-          <button
-            className={danger}
+          <Button
+            variant="destructive"
             disabled={leave.isPending}
             onClick={() => leave.mutate()}
           >
             Leave share
-          </button>
+          </Button>
         )}
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Done
-        </button>
+        </Button>
       </div>
     </Modal>
   )

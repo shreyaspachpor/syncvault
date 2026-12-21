@@ -10,7 +10,8 @@ import {
   passkeysSupported,
 } from '../api'
 import { fmtBytes } from '../format'
-import { danger, ErrorText, Field, primary, secondary } from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, Field } from '../ui'
 import Encryption from './Encryption'
 
 const card =
@@ -51,6 +52,50 @@ function Storage() {
   )
 }
 
+const themes = [
+  ['', 'Automatic'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+]
+
+function applyTheme(t: string) {
+  if (t) {
+    document.documentElement.dataset.theme = t
+    localStorage.setItem('sv.theme', t)
+  } else {
+    delete document.documentElement.dataset.theme
+    localStorage.removeItem('sv.theme')
+  }
+}
+
+function Appearance() {
+  const [theme, setTheme] = useState(
+    () => document.documentElement.dataset.theme ?? '',
+  )
+  function choose(t: string) {
+    setTheme(t)
+    applyTheme(t)
+  }
+  return (
+    <fieldset className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      <legend className="mb-2">
+        Automatic follows your device. Saved in this browser.
+      </legend>
+      {themes.map(([value, label]) => (
+        <label key={value} className="flex items-center gap-2">
+          <input
+            type="radio"
+            name="theme"
+            checked={theme === value}
+            onChange={() => choose(value)}
+          />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
 function Profile() {
   const [name, setName] = useState('')
   const m = useMutation({
@@ -75,9 +120,9 @@ function Profile() {
       />
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div className="flex items-center gap-3">
-        <button type="submit" className={primary} disabled={m.isPending}>
+        <Button type="submit" disabled={m.isPending}>
           Save
-        </button>
+        </Button>
         {m.isSuccess && (
           <span role="status" className="text-sm text-green-700">
             Saved as {m.data.displayName}
@@ -109,9 +154,13 @@ function DeleteAccount() {
   }
   if (!open)
     return (
-      <button className={`${danger} self-start`} onClick={() => setOpen(true)}>
+      <Button
+        variant="destructive"
+        className="self-start"
+        onClick={() => setOpen(true)}
+      >
         Delete account…
-      </button>
+      </Button>
     )
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
@@ -128,30 +177,26 @@ function DeleteAccount() {
       />
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div className="flex flex-wrap gap-2">
-        <button
+        <Button
           type="submit"
-          className={danger}
+          variant="destructive"
           disabled={m.isPending || !password}
         >
           Delete my account
-        </button>
+        </Button>
         {passkeysSupported && (
-          <button
+          <Button
             type="button"
-            className={secondary}
+            variant="outline"
             disabled={m.isPending}
             onClick={() => m.mutate(true)}
           >
             Confirm with a passkey instead
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className={secondary}
-          onClick={() => setOpen(false)}
-        >
+        <Button type="button" variant="outline" onClick={() => setOpen(false)}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -167,6 +212,12 @@ export default function Settings() {
           Storage
         </h2>
         <Storage />
+      </section>
+      <section aria-labelledby="appearance" className={card}>
+        <h2 id="appearance" className="font-semibold">
+          Appearance
+        </h2>
+        <Appearance />
       </section>
       <section aria-labelledby="profile" className={card}>
         <h2 id="profile" className="font-semibold">
@@ -184,13 +235,13 @@ export default function Settings() {
           </p>
           <ErrorText>{passkey.error && errorText(passkey.error)}</ErrorText>
           <div className="flex items-center gap-3">
-            <button
-              className={secondary}
+            <Button
+              variant="outline"
               disabled={passkey.isPending}
               onClick={() => passkey.mutate()}
             >
               {passkey.isPending ? 'Waiting for passkey…' : 'Add a passkey'}
-            </button>
+            </Button>
             {passkey.isSuccess && (
               <span role="status" className="text-sm text-green-700">
                 Passkey added.

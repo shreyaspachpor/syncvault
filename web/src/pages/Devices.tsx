@@ -3,7 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { clearSession, devices, errorText, queryClient } from '../api'
 import type { Device } from '../gen/syncvault/v1/device_pb'
-import { danger, ErrorText, input, link, primary, secondary } from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, input, link } from '../ui'
 import { ago } from '../format'
 
 const platforms: Record<string, string> = {
@@ -75,20 +76,20 @@ export default function Devices() {
                     setEditing({ id: d.id, name: e.target.value })
                   }
                 />
-                <button
+                <Button
                   type="submit"
-                  className={primary}
+
                   disabled={rename.isPending}
                 >
                   {rename.isPending ? 'Saving…' : 'Save'}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className={secondary}
+                  variant="outline"
                   onClick={() => setEditing(null)}
                 >
                   Cancel
-                </button>
+                </Button>
               </form>
             ) : (
               <>
@@ -150,16 +151,16 @@ export default function Devices() {
         </p>
         <ErrorText>{revoke.error && errorText(revoke.error)}</ErrorText>
         <div className="mt-2 flex justify-end gap-2">
-          <button className={secondary} onClick={() => dialog.current?.close()}>
+          <Button variant="outline" onClick={() => dialog.current?.close()}>
             Cancel
-          </button>
-          <button
-            className={danger}
+          </Button>
+          <Button
+            variant="destructive"
             disabled={revoke.isPending}
             onClick={() => target && revoke.mutate(target)}
           >
             {revoke.isPending ? 'Revoking…' : 'Revoke device'}
-          </button>
+          </Button>
         </div>
       </dialog>
     </>

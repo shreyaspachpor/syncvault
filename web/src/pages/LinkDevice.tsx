@@ -2,7 +2,8 @@ import { useMutation } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useSearchParams } from 'react-router'
 import { devices, errorText } from '../api'
-import { AuthCard, ErrorText, primary, secondary } from '../ui'
+import { Button } from '../components/button'
+import { AuthCard, ErrorText } from '../ui'
 
 const platforms: Record<string, string> = {
   windows: 'Windows',
@@ -87,21 +88,17 @@ export default function LinkDevice() {
       </p>
       <ErrorText>{link.error && errorText(link.error)}</ErrorText>
       <div className="flex gap-2">
-        <button
+        <Button
           type="button"
-          className={primary}
+
           disabled={link.isPending || link.isSuccess}
           onClick={() => link.mutate(req)}
         >
           {link.isPending || link.isSuccess ? 'Linking…' : 'Link computer'}
-        </button>
-        <button
-          type="button"
-          className={secondary}
-          onClick={() => window.close()}
-        >
+        </Button>
+        <Button type="button" variant="outline" onClick={() => window.close()}>
           Cancel
-        </button>
+        </Button>
       </div>
       <form
         ref={form}

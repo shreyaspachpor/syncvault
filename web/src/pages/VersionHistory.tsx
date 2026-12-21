@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { errorText, files, queryClient } from '../api'
 import { ago, fmtBytes } from '../format'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
-import { ErrorText, Modal, danger, link, secondary } from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, Modal, link } from '../ui'
 import { downloadFile } from '../upload/download'
 
 const badge = 'rounded px-1.5 py-0.5 text-xs font-medium'
@@ -96,40 +97,40 @@ export default function VersionHistory({
                 {v.createdAt && ` · ${ago(timestampDate(v.createdAt))}`}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  className={secondary}
+                <Button
+                  variant="outline"
                   disabled={download.isPending}
                   aria-label={`Download version ${v.versionNo}`}
                   onClick={() => download.mutate(v.versionNo)}
                 >
                   Download
-                </button>
+                </Button>
                 {i > 0 &&
                   !readOnly &&
                   (confirming === v.versionNo ? (
                     <>
-                      <button
-                        className={danger}
+                      <Button
+                        variant="destructive"
                         disabled={restore.isPending}
                         onClick={() => restore.mutate(v.versionNo)}
                       >
                         {restore.isPending ? 'Restoring…' : 'Confirm restore'}
-                      </button>
-                      <button
-                        className={secondary}
+                      </Button>
+                      <Button
+                        variant="outline"
                         onClick={() => setConfirming(null)}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button
-                      className={secondary}
+                    <Button
+                      variant="outline"
                       aria-label={`Restore version ${v.versionNo}`}
                       onClick={() => setConfirming(v.versionNo)}
                     >
                       Restore this version
-                    </button>
+                    </Button>
                   ))}
               </div>
               {confirming === v.versionNo && (

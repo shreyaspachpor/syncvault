@@ -187,6 +187,25 @@ test('settings shows storage used and savings', async ({ page }) => {
   await expect(page.getByText('Saved as Renamed User')).toBeVisible()
 })
 
+test('the chosen theme beats the device setting and survives a reload', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await signUpWithPassword(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const background = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const light = await background()
+  await page.getByLabel('Dark', { exact: true }).check()
+  const dark = await background()
+  expect(dark).not.toBe(light)
+  await page.reload()
+  await expect(page.getByLabel('Dark', { exact: true })).toBeChecked()
+  expect(await background()).toBe(dark)
+  await page.getByLabel('Automatic', { exact: true }).check()
+  expect(await background()).toBe(light)
+})
+
 test('delete account signs out and the account is gone', async ({ page }) => {
   const email = await signUpWithPassword(page)
   await page.getByRole('link', { name: 'Settings' }).click()

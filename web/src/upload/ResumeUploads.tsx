@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { uploads } from '../api'
 import { fmtBytes } from '../format'
-import { link, secondary } from '../ui'
+import { buttonVariants } from '../components/button'
+import { link } from '../ui'
 import { dropPending, listPending, type Pending } from './pending'
 import { activeSessions, resumeUpload, useUploads } from './uploads'
 
@@ -41,7 +42,11 @@ export default function ResumeUploads() {
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
             <span className="text-gray-500">{fmtBytes(p.size)}</span>
             <label
-              className={`${secondary} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500`}
+              className={buttonVariants({
+                variant: 'outline',
+                className:
+                  'cursor-pointer has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring',
+              })}
             >
               Resume
               <input

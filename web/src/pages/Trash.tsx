@@ -3,7 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { errorText, files, queryClient } from '../api'
 import type { TrashItem } from '../gen/syncvault/v1/files_pb'
-import { ErrorText, Modal, danger, secondary } from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, Modal } from '../ui'
 
 const DAY = 86_400_000
 
@@ -79,16 +80,16 @@ export default function Trash() {
           className="mb-3 flex flex-wrap items-center gap-2"
         >
           <span className="mr-auto text-sm">{chosen.length} selected</span>
-          <button
-            className={secondary}
+          <Button
+            variant="outline"
             disabled={restore.isPending}
             onClick={() => restore.mutate(chosen)}
           >
             Restore selected
-          </button>
-          <button className={danger} onClick={() => setForever(chosen)}>
+          </Button>
+          <Button variant="destructive" onClick={() => setForever(chosen)}>
             Delete selected forever
-          </button>
+          </Button>
         </div>
       )}
       {q.isPending ? (
@@ -123,21 +124,21 @@ export default function Trash() {
                     From {t.originalPath || '/'} · {daysLeft(t)}
                   </p>
                 </div>
-                <button
-                  className={secondary}
+                <Button
+                  variant="outline"
                   disabled={restore.isPending}
                   aria-label={`Restore ${f.name}`}
                   onClick={() => restore.mutate([t])}
                 >
                   Restore
-                </button>
-                <button
-                  className={danger}
+                </Button>
+                <Button
+                  variant="destructive"
                   aria-label={`Delete ${f.name} forever`}
                   onClick={() => setForever([t])}
                 >
                   Delete forever
-                </button>
+                </Button>
               </li>
             )
           })}
@@ -187,16 +188,16 @@ function DeleteForeverDialog({
       </p>
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div className="flex justify-end gap-2">
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Cancel
-        </button>
-        <button
-          className={danger}
+        </Button>
+        <Button
+          variant="destructive"
           disabled={m.isPending}
           onClick={() => m.mutate()}
         >
           {m.isPending ? 'Deleting…' : 'Delete forever'}
-        </button>
+        </Button>
       </div>
     </Modal>
   )

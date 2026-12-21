@@ -1,7 +1,73 @@
 @import 'tailwindcss';
 
+/* Graphite and teal (#353535 #3c6e71 #ffffff #d9d9d9 #284b63), spread over Tailwind's gray and blue so every
+   existing class picks it up. gray-500 is muted text in both modes, so it needs a value per mode. */
+@theme {
+  --color-gray-50: #f8f9f9;
+  --color-gray-100: #f0f1f1;
+  --color-gray-200: #e5e6e6;
+  --color-gray-300: #d9d9d9;
+  --color-gray-400: #a5a9a9;
+  --color-gray-500: light-dark(#686c6c, #979c9c);
+  --color-gray-600: #565a5a;
+  --color-gray-700: #474a4b;
+  --color-gray-800: #303333;
+  --color-gray-900: #232626;
+  --color-gray-950: #191b1b;
+  --color-blue-50: #eff6f6;
+  --color-blue-100: #dcebeb;
+  --color-blue-200: #bcd7d8;
+  --color-blue-300: #a4cbcd;
+  --color-blue-400: #8cc0c2;
+  --color-blue-500: #5a9396;
+  --color-blue-600: #3c6e71;
+  --color-blue-700: #284b63;
+  --color-blue-800: #23425a;
+  --color-blue-900: #25474f;
+  --color-blue-950: #1c3339;
+  /* Names shadcn/ui components use (src/components). */
+  --color-background: light-dark(#ffffff, var(--color-gray-950));
+  --color-primary: var(--color-blue-600);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: light-dark(var(--color-gray-200), var(--color-gray-800));
+  --color-secondary-foreground: light-dark(
+    var(--color-gray-900),
+    var(--color-gray-100)
+  );
+  --color-accent: light-dark(var(--color-gray-100), var(--color-gray-800));
+  --color-accent-foreground: light-dark(
+    var(--color-gray-900),
+    var(--color-gray-100)
+  );
+  --color-destructive: var(--color-red-600);
+  --color-input: light-dark(var(--color-gray-300), var(--color-gray-700));
+  --color-ring: light-dark(var(--color-blue-600), var(--color-blue-400));
+  --color-red-400: #e58f89;
+  --color-red-600: #b3403a;
+  --color-red-700: #933430;
+}
+
+/* Dark when chosen in Settings, or by the device while the choice is Automatic (no data-theme). */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: light dark;
+  accent-color: light-dark(var(--color-blue-600), var(--color-blue-400));
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 body {

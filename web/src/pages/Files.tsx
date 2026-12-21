@@ -12,15 +12,8 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { errorText, files, queryClient, reasonOf, sharedQuery } from '../api'
 import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
-import {
-  danger,
-  ErrorText,
-  Field,
-  link,
-  Modal,
-  primary,
-  secondary,
-} from '../ui'
+import { Button } from '../components/button'
+import { ErrorText, Field, link, Modal } from '../ui'
 import { ago, fmtBytes } from '../format'
 import { downloadFile } from '../upload/download'
 import ResumeUploads from '../upload/ResumeUploads'
@@ -278,13 +271,9 @@ export default function Files() {
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {!readOnly && (
-          <button
-            className={primary}
-            disabled={!ready}
-            onClick={() => fileInput.current?.click()}
-          >
+          <Button disabled={!ready} onClick={() => fileInput.current?.click()}>
             Upload
-          </button>
+          </Button>
         )}
         {ready && (
           <input
@@ -320,21 +309,21 @@ export default function Files() {
           }}
         />
         {!readOnly && (
-          <button
-            className={secondary}
+          <Button
+            variant="outline"
             disabled={!ready}
             onClick={() => setDialog({ kind: 'new' })}
           >
             New folder
-          </button>
+          </Button>
         )}
         {!ns && !folderId && (
-          <button
-            className={secondary}
+          <Button
+            variant="outline"
             onClick={() => setDialog({ kind: 'vault' })}
           >
             New vault
-          </button>
+          </Button>
         )}
         <div className="ml-auto flex items-center gap-2">
           <label className="text-sm" htmlFor="sort">
@@ -350,17 +339,19 @@ export default function Files() {
             <option value="size">Size</option>
             <option value="modified">Modified</option>
           </select>
-          <button
-            className={`${secondary} px-2`}
+          <Button
+            variant="outline"
+            className="px-2"
             aria-label={asc ? 'Sort descending' : 'Sort ascending'}
             onClick={() => setAsc(!asc)}
           >
             {asc ? '↑' : '↓'}
-          </button>
+          </Button>
           {(['list', 'grid'] as const).map((v) => (
-            <button
+            <Button
               key={v}
-              className={`${secondary} px-2 ${view === v ? 'bg-gray-200 dark:bg-gray-800' : ''}`}
+              variant="outline"
+              className={`px-2 ${view === v ? 'bg-gray-200 dark:bg-gray-800' : ''}`}
               aria-pressed={view === v}
               aria-label={v === 'list' ? 'List view' : 'Grid view'}
               onClick={() => {
@@ -369,7 +360,7 @@ export default function Files() {
               }}
             >
               {v === 'list' ? '☰' : '▦'}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -508,74 +499,74 @@ export default function Files() {
           {chosen.length === 1 &&
             chosen[0].isDir &&
             (!ns || shares.some((s) => s.mountId === chosen[0].id)) && (
-              <button
-                className={secondary}
+              <Button
+                variant="outline"
                 onClick={() => setDialog({ kind: 'share', item: chosen[0] })}
               >
                 Share
-              </button>
+              </Button>
             )}
           {chosen.length === 1 &&
             !readOnly &&
             !share?.encrypted &&
             !shares.some((s) => s.mountId === chosen[0].id && s.encrypted) && (
-              <button
-                className={secondary}
+              <Button
+                variant="outline"
                 onClick={() => setDialog({ kind: 'link', item: chosen[0] })}
               >
                 Get link
-              </button>
+              </Button>
             )}
           {chosen.length === 1 && !readOnly && (
-            <button
-              className={secondary}
+            <Button
+              variant="outline"
               onClick={() => setDialog({ kind: 'rename', item: chosen[0] })}
             >
               Rename
-            </button>
+            </Button>
           )}
           {!readOnly && (
-            <button
-              className={secondary}
+            <Button
+              variant="outline"
               onClick={() => setDialog({ kind: 'move', items: chosen })}
             >
               Move
-            </button>
+            </Button>
           )}
           {chosen.length === 1 && !chosen[0].isDir && (
-            <button
-              className={secondary}
+            <Button
+              variant="outline"
               disabled={download.isPending}
               onClick={() => download.mutate(chosen[0].id)}
             >
               {download.isPending ? 'Downloading…' : 'Download'}
-            </button>
+            </Button>
           )}
           {chosen.length === 1 && !chosen[0].isDir && (
             <>
-              <button
-                className={secondary}
+              <Button
+                variant="outline"
                 onClick={() => setDialog({ kind: 'history', item: chosen[0] })}
               >
                 Version history
-              </button>
+              </Button>
               {!readOnly && (
-                <button
-                  className={secondary}
+                <Button
+                  variant="outline"
                   onClick={() => versionInput.current?.click()}
                 >
                   Upload new version
-                </button>
+                </Button>
               )}
             </>
           )}
           {!readOnly && (
-            <button
-              className={danger}
+            <Button
+              variant="destructive"
               onClick={() => setDialog({ kind: 'delete', items: chosen })}
             >
               Delete
-            </button>
+            </Button>
           )}
           <button className={link} onClick={() => setSelected(new Set())}>
             Clear selection
@@ -702,12 +693,12 @@ function NameDialog({
         />
         <ErrorText>{m.error && nameError(m.error)}</ErrorText>
         <div className="flex justify-end gap-2">
-          <button type="button" className={secondary} onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancel
-          </button>
-          <button type="submit" className={primary} disabled={m.isPending}>
+          </Button>
+          <Button type="submit" disabled={m.isPending}>
             {dialog.kind === 'rename' ? 'Save' : 'Create'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -789,16 +780,12 @@ function MoveDialog({
       </ul>
       <ErrorText>{m.error && nameError(m.error)}</ErrorText>
       <div className="flex justify-end gap-2">
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Cancel
-        </button>
-        <button
-          className={primary}
-          disabled={m.isPending}
-          onClick={() => m.mutate()}
-        >
+        </Button>
+        <Button disabled={m.isPending} onClick={() => m.mutate()}>
           Move here
-        </button>
+        </Button>
       </div>
     </Modal>
   )
@@ -838,16 +825,16 @@ function DeleteDialog({
       </p>
       <ErrorText>{m.error && errorText(m.error)}</ErrorText>
       <div className="flex justify-end gap-2">
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Cancel
-        </button>
-        <button
-          className={danger}
+        </Button>
+        <Button
+          variant="destructive"
           disabled={m.isPending}
           onClick={() => m.mutate()}
         >
           {m.isPending ? 'Deleting…' : 'Delete'}
-        </button>
+        </Button>
       </div>
     </Modal>
   )
