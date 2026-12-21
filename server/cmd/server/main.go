@@ -128,6 +128,7 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 	if cfg.QuotaBytesDefault > 0 {
 		authSvc.Quota = cfg.QuotaBytesDefault
 	}
+	authSvc.TrustedProxy, authSvc.MaxAccounts, authSvc.SignupLimitPerHour = cfg.TrustedProxy, cfg.MaxAccounts, cfg.SignupLimitPerHour
 	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(authSvc, opts)
 	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, vk, log), opts)
 	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, vk, log), opts)
@@ -141,7 +142,7 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 	sharePath, shareH := syncvaultv1connect.NewShareServiceHandler(sharing.NewService(pool, blob, vk, log), opts)
 	linkPath, linkH := syncvaultv1connect.NewLinkServiceHandler(links.NewService(pool, log), opts)
 	acctPath, acctH := syncvaultv1connect.NewAccountServiceHandler(account.NewService(pool, authSvc, vk, log), opts)
-	public := links.NewPublic(pool, blob, vk, log, cfg.JWTSecret, strings.HasPrefix(cfg.WebOrigin, "https://"))
+	public := links.NewPublic(pool, blob, vk, log, cfg.JWTSecret, cfg.TrustedProxy, strings.HasPrefix(cfg.WebOrigin, "https://"))
 	return httpapi.NewRouter(log, checks, map[string]http.Handler{
 		authPath: authH, devPath: devH, filePath: fileH, upPath: upH, syncPath: syncH,
 		sharePath: shareH, keyPath: keyH, linkPath: linkH, acctPath: acctH,
