@@ -216,6 +216,9 @@ type Syncer struct {
 	roles  map[string]string
 	enc    map[string]bool   // namespaces that are encrypted vaults
 	failed map[string]string // namespace -> why its engine is not running (a locked vault, say), for Status
+
+	watchMu sync.Mutex         // not mu: reconcile holds that during network calls, which would stall the watcher
+	watched map[string]*Engine // running shares by path in the root
 }
 
 type mountEngine struct {
@@ -243,8 +246,33 @@ func NewSyncer(cfg Config, deps Deps) (*Syncer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Syncer{cfg: cfg, deps: deps, api: sa, root: root, events: make(chan Event, 64),
-		kids: map[string]*mountEngine{}, roles: map[string]string{}, enc: map[string]bool{}, failed: map[string]string{}}, nil
+	s := &Syncer{cfg: cfg, deps: deps, api: sa, root: root, events: make(chan Event, 64),
+		kids: map[string]*mountEngine{}, roles: map[string]string{}, enc: map[string]bool{}, failed: map[string]string{}, watched: map[string]*Engine{}}
+	root.onLocal = s.notifyMount
+	return s, nil
+}
+
+// notifyMount passes a settled path inside a shared folder to that share's engine. Shares have no watcher of their
+// own: on Windows, stopping a watch nested in another silences the outer one (syncthing/notify), so local edits
+// went unnoticed until the hourly rescan. A share not running yet misses nothing: it scans when it starts.
+func (s *Syncer) notifyMount(rel string) {
+	s.watchMu.Lock()
+	defer s.watchMu.Unlock()
+	for p, e := range s.watched {
+		if in, ok := strings.CutPrefix(rel, p+"/"); ok {
+			e.NotifyLocal(in)
+		}
+	}
+}
+
+func (s *Syncer) setWatched(p string, e *Engine) {
+	s.watchMu.Lock()
+	defer s.watchMu.Unlock()
+	if e == nil {
+		delete(s.watched, p)
+		return
+	}
+	s.watched[p] = e
 }
 
 // Root is the engine for the user's own namespace.
@@ -346,6 +374,9 @@ func (s *Syncer) reconcile(ctx context.Context, refreshRoles bool) {
 		if _, ok := s.kids[ns]; ok {
 			continue
 		}
+		if _, err := s.root.fs.Stat(s.root.abs(m.Path)); isNotExist(err) && s.root.holding(m.Path) {
+			continue // maybe renamed: re-creating it now would make the rename look like a copy; the root re-signals
+		}
 		if err := s.start(ctx, m); err != nil {
 			s.failed[ns] = fmt.Sprintf("%s: %v", m.Path, err)
 			s.root.log.Warn("shared folder not started", "path", m.Path, "err", err)
@@ -425,10 +456,12 @@ func (s *Syncer) start(ctx context.Context, m localdb.Mount) error {
 	if err != nil {
 		return err
 	}
+	s.setWatched(m.Path, e)
 	kctx, cancel := context.WithCancel(ctx)
 	k := &mountEngine{e: e, path: m.Path, ro: ro, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(k.done)
+		defer s.setWatched(m.Path, nil)
 		if err := e.Run(kctx); err != nil {
 			s.root.log.Warn("shared folder stopped", "path", m.Path, "err", err)
 		}

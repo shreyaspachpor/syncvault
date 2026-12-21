@@ -163,6 +163,7 @@ type Engine struct {
 	busy         bool
 	failures     int
 	blockedUntil time.Time
+	onLocal      func(rel string)     // set by the Syncer before Run: also told of every settled path
 	pendingDel   map[string]time.Time // locally deleted paths held back for MoveWindow, by deadline
 	placing      map[string]bool      // file ids moveLocal is settling (Step goroutine only)
 	nextScan     time.Time
@@ -255,9 +256,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		wg.Wait()
 		e.Close()
 	}()
-	if osDisk(e.fs) {
+	if osDisk(e.fs) && e.cfg.Namespace == "" { // a share's events come from the root's watcher, see Syncer.notifyMount
 		wg.Go(func() {
-			if err := watcher.Run(ctx, e.cfg.Root, e.clock, e.watchStat, e.NotifyLocal); err != nil {
+			if err := watcher.Run(ctx, e.cfg.Root, e.clock, e.watchStat, e.localEvent); err != nil {
 				e.addError(fmt.Errorf("file watcher: %w", err))
 				e.log.Warn("file watcher failed; relying on the hourly rescan", "err", err)
 			}
@@ -348,6 +349,14 @@ func (e *Engine) enqueueLocked(rel string) {
 	if !e.queued[rel] {
 		e.queued[rel] = true
 		e.queue = append(e.queue, rel)
+	}
+}
+
+// localEvent handles a path the watcher reports as settled.
+func (e *Engine) localEvent(rel string) {
+	e.NotifyLocal(rel)
+	if e.onLocal != nil {
+		e.onLocal(rel)
 	}
 }
 
