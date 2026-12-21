@@ -72,7 +72,7 @@ export default function LinkDevice() {
   if (!req) {
     return (
       <AuthCard title="Invalid link request">
-        <p className="text-sm">
+        <p className="text-sm leading-relaxed">
           This link didn’t come from the SyncVault desktop app, or it is
           incomplete. Run <code>syncvault login</code> again.
         </p>
@@ -81,7 +81,7 @@ export default function LinkDevice() {
   }
   return (
     <AuthCard title="Link this computer?">
-      <p className="text-sm">
+      <p className="text-sm leading-relaxed">
         <strong>{req.name}</strong> ({platforms[req.platform]}) is asking to
         sync your files. Only continue if you just ran{' '}
         <code>syncvault login</code> on it.
@@ -90,13 +90,18 @@ export default function LinkDevice() {
       <div className="flex gap-2">
         <Button
           type="button"
-
-          disabled={link.isPending || link.isSuccess}
+          className="flex-1"
+          pending={link.isPending || link.isSuccess}
           onClick={() => link.mutate(req)}
         >
-          {link.isPending || link.isSuccess ? 'Linking…' : 'Link computer'}
+          Link computer
         </Button>
-        <Button type="button" variant="outline" onClick={() => window.close()}>
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1"
+          onClick={() => window.close()}
+        >
           Cancel
         </Button>
       </div>

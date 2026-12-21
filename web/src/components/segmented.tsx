@@ -1,0 +1,75 @@
+import type { ComponentProps, ReactNode } from 'react'
+import { twMerge } from 'tailwind-merge'
+
+const item =
+  'relative inline-flex h-9 cursor-pointer items-center justify-center gap-2 px-3 text-sm font-medium transition-colors select-none pointer-coarse:h-11 [&_svg]:size-4'
+const idle = 'text-gray-600 hover:bg-accent dark:text-gray-300'
+const on = 'bg-secondary text-secondary-foreground'
+
+/** Joined buttons (list/grid, theme, bulk actions): one border, shared edges. */
+export function SegmentedGroup({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={twMerge(
+        'inline-flex divide-x divide-input overflow-hidden rounded-lg border border-input',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** A button in the group; active marks the chosen one (aria-pressed). */
+export function Segment({
+  active,
+  className,
+  ...props
+}: ComponentProps<'button'> & { active?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      className={twMerge(
+        item,
+        active ? on : idle,
+        'outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+/** A radio in the group (the input stays a real radio, so getByLabel(...).check() works). */
+export function SegmentRadio({
+  children,
+  className,
+  ...props
+}: Omit<ComponentProps<'input'>, 'type' | 'children'> & {
+  children: ReactNode
+}) {
+  return (
+    <label
+      className={twMerge(
+        item,
+        idle,
+        'has-checked:bg-secondary has-checked:text-secondary-foreground has-focus-visible:z-10 has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset',
+        className,
+      )}
+    >
+      <input type="radio" className="sr-only" {...props} />
+      {children}
+    </label>
+  )
+}

@@ -1,8 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Users } from 'lucide-react'
 import { Link } from 'react-router'
 import { errorText, queryClient, sharedQuery, shares } from '../api'
 import { Button } from '../components/button'
-import { ErrorText, link } from '../ui'
+import { Badge, EmptyState, PageHeader } from '../components/feedback'
+import { FileIcon } from '../components/file-icon'
+import { List, ListSkeleton } from '../components/list'
+import { ErrorText } from '../ui'
 
 /** Folders other people shared with the caller. */
 export default function Shared() {
@@ -17,36 +21,53 @@ export default function Shared() {
   const folders = q.data?.folders.filter((f) => f.role !== 'owner') ?? []
   return (
     <div>
-      <h1 className="mb-4 text-2xl font-bold">Shared with me</h1>
-      <ErrorText>
-        {(q.error && errorText(q.error)) ||
-          (leave.error && errorText(leave.error))}
-      </ErrorText>
+      <PageHeader
+        title="Shared with me"
+        description="Folders other people have given you access to."
+      />
+      <div className="-my-2">
+        <ErrorText>
+          {(q.error && errorText(q.error)) ||
+            (leave.error && errorText(leave.error))}
+        </ErrorText>
+      </div>
       {q.isPending ? (
-        <p role="status">Loading…</p>
+        <ListSkeleton />
       ) : folders.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-gray-300 p-8 text-center text-gray-500 dark:border-gray-700">
-          Nothing has been shared with you yet.
-        </p>
+        <EmptyState icon={Users}>
+          Nothing has been shared with you yet. When someone invites you to a
+          folder it shows up here.
+        </EmptyState>
       ) : (
-        <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+        <List>
           {folders.map((f) => (
             <li
               key={f.namespaceId}
               aria-label={f.mountName}
-              className="flex flex-wrap items-center gap-3 p-3"
+              className="flex items-center gap-3 px-4 py-3 hover:bg-accent/60"
             >
-              <span aria-hidden="true">📁</span>
+              <FileIcon
+                name={f.mountName}
+                isDir
+                shared={!f.encrypted}
+                vault={f.encrypted}
+                className="size-6"
+              />
               <span className="min-w-0 flex-1">
-                <Link to={`/f/${f.mountId}`} className={`${link} font-medium`}>
+                <Link
+                  to={`/f/${f.mountId}`}
+                  className="block truncate rounded font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {f.mountName}
                 </Link>
-                <span className="block text-sm text-gray-500">
-                  From {f.ownerDisplayName} · {f.role}
+                <span className="block truncate text-[13px] text-gray-500">
+                  From {f.ownerDisplayName}
                 </span>
               </span>
+              <Badge className="capitalize">{f.role}</Badge>
               <Button
-                variant="outline"
+                variant="ghost"
+                size="sm"
                 disabled={leave.isPending}
                 onClick={() => leave.mutate(f.namespaceId)}
               >
@@ -54,7 +75,7 @@ export default function Shared() {
               </Button>
             </li>
           ))}
-        </ul>
+        </List>
       )}
     </div>
   )

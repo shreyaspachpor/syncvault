@@ -1,5 +1,14 @@
-import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  Folder,
+  KeyRound,
+  LogOut,
+  MonitorSmartphone,
+  Settings2,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import {
   BrowserRouter,
   Navigate,
@@ -11,6 +20,7 @@ import {
   useParams,
 } from 'react-router'
 import {
+  account,
   addPasskey,
   errorText,
   passkeysSupported,
@@ -27,7 +37,10 @@ import Shared from './pages/Shared'
 import Signup from './pages/Signup'
 import Trash from './pages/Trash'
 import { twMerge } from 'tailwind-merge'
-import { Button, buttonVariants } from './components/button'
+import { Button } from './components/button'
+import { Progress, SuccessTick } from './components/feedback'
+import { Wordmark } from './components/wordmark'
+import { fmtBytes } from './format'
 import { ErrorText } from './ui'
 
 function Loading() {
@@ -77,8 +90,9 @@ function AddPasskeyPrompt() {
     return (
       <p
         role="status"
-        className="mb-4 text-sm text-green-700 dark:text-green-400"
+        className="mb-6 flex items-center gap-2 text-sm text-green-700 dark:text-green-400"
       >
+        <SuccessTick />
         Passkey added. Next time, sign in with your fingerprint, face or PIN.
       </p>
     )
@@ -86,15 +100,21 @@ function AddPasskeyPrompt() {
   return (
     <section
       aria-labelledby="passkey-prompt"
-      className="mb-6 flex flex-col gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950"
+      className="mb-6 flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:flex-row sm:items-center dark:border-gray-800 dark:bg-gray-900"
     >
-      <h2 id="passkey-prompt" className="font-semibold">
-        Sign in faster with a passkey
-      </h2>
-      <p className="text-sm">
-        Use your fingerprint, face or device PIN instead of a password.
-      </p>
-      <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      <KeyRound
+        aria-hidden="true"
+        className="hidden size-5 shrink-0 text-blue-600 sm:block dark:text-blue-400"
+      />
+      <div className="flex-1">
+        <h2 id="passkey-prompt" className="font-semibold">
+          Sign in faster with a passkey
+        </h2>
+        <p className="text-sm text-gray-500">
+          Use your fingerprint, face or device PIN instead of a password.
+        </p>
+        <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      </div>
       <div className="flex flex-wrap gap-2">
         <Button disabled={m.isPending} onClick={() => m.mutate()}>
           {m.isPending ? 'Waiting for passkey…' : 'Add a passkey'}
@@ -114,20 +134,17 @@ function AddPasskeyPrompt() {
   )
 }
 
-const navLink = ({ isActive }: { isActive: boolean }) =>
-  twMerge(buttonVariants({ variant: isActive ? 'secondary' : 'ghost' }), 'px-3')
-
 function LiveIndicator() {
   const status = useLiveStatus()
   const live = status === 'live'
   return (
     <span
       aria-live="polite"
-      className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400"
+      className="flex items-center gap-2 text-[13px] text-gray-600 dark:text-gray-400"
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 rounded-full ${live ? 'bg-green-500' : 'bg-amber-500'}`}
+        className={`size-2 rounded-full ${live ? 'bg-green-600 dark:bg-green-500' : 'bg-amber-600 dark:bg-amber-500'}`}
       />
       {live
         ? 'Live'
@@ -138,53 +155,132 @@ function LiveIndicator() {
   )
 }
 
-function Shell() {
-  const [signingOut, setSigningOut] = useState(false)
-  useEffect(() => startLive(), [])
+function StorageMeter() {
+  const q = useQuery({
+    queryKey: ['usage'],
+    queryFn: () => account.getUsage({}),
+  })
+  if (!q.data) return null
+  const used = Number(q.data.usedBytes)
+  const quota = Number(q.data.quotaBytes)
+  return (
+    <div className="flex flex-col gap-2">
+      <Progress label="Storage used" value={used} max={quota || 1} />
+      <p className="text-[13px] text-gray-500 tabular-nums">
+        {fmtBytes(used)} of {fmtBytes(quota)} used
+      </p>
+    </div>
+  )
+}
+
+const tabs = [
+  { to: '/', label: 'Files', icon: Folder },
+  { to: '/shared', label: 'Shared', icon: Users },
+  { to: '/trash', label: 'Trash', icon: Trash2 },
+  { to: '/devices', label: 'Devices', icon: MonitorSmartphone },
+  { to: '/settings', label: 'Settings', icon: Settings2 },
+]
+
+/** The same five links as a sidebar list (desktop) or a bottom tab bar (phone). */
+function Nav({ bar }: { bar?: boolean }) {
   const inFolder = useLocation().pathname.startsWith('/f/')
   return (
-    <div className="min-h-screen">
-      <header className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
-        <span className="mr-auto text-lg font-bold">SyncVault</span>
-        <LiveIndicator />
-        <nav aria-label="Main" className="flex gap-1">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              navLink({ isActive: isActive || inFolder })
-            }
-          >
-            Files
-          </NavLink>
-          <NavLink to="/shared" className={navLink}>
-            Shared
-          </NavLink>
-          <NavLink to="/trash" className={navLink}>
-            Trash
-          </NavLink>
-          <NavLink to="/devices" className={navLink}>
-            Devices
-          </NavLink>
-          <NavLink to="/settings" className={navLink}>
-            Settings
-          </NavLink>
-        </nav>
-        <Button
-          variant="outline"
-          disabled={signingOut}
-          onClick={() => {
-            setSigningOut(true)
-            signOut()
-          }}
+    <nav
+      aria-label="Main"
+      className={
+        bar
+          ? 'fixed inset-x-0 bottom-0 z-20 flex border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden dark:border-gray-800 dark:bg-gray-950'
+          : 'hidden flex-col gap-0.5 md:flex'
+      }
+    >
+      {tabs.map(({ to, label, icon: Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={to === '/'}
+          className={({ isActive }) =>
+            twMerge(
+              'flex items-center text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+              bar
+                ? 'min-h-14 flex-1 flex-col justify-center gap-1 text-xs'
+                : 'h-9 gap-3 rounded-lg px-3',
+              isActive || (to === '/' && inFolder)
+                ? 'bg-secondary text-secondary-foreground [&_svg]:text-blue-600 dark:[&_svg]:text-blue-400'
+                : 'text-gray-600 hover:bg-accent dark:text-gray-400',
+            )
+          }
         >
-          Sign out
-        </Button>
+          <Icon aria-hidden="true" className="size-[18px]" />
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  )
+}
+
+function useDesktop() {
+  const mq = '(min-width: 768px)'
+  return useSyncExternalStore(
+    (cb) => {
+      const m = matchMedia(mq)
+      m.addEventListener('change', cb)
+      return () => m.removeEventListener('change', cb)
+    },
+    () => matchMedia(mq).matches,
+  )
+}
+
+function Shell() {
+  const [signingOut, setSigningOut] = useState(false)
+  const desktop = useDesktop()
+  useEffect(() => startLive(), [])
+  const out = () => {
+    setSigningOut(true)
+    signOut()
+  }
+  return (
+    <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-gray-200 bg-gray-50 p-4 md:flex dark:border-gray-800 dark:bg-gray-900">
+        <Wordmark className="px-2 pt-1" />
+        <Nav />
+        <div className="mt-auto flex flex-col gap-4">
+          <StorageMeter />
+          <div className="flex items-center justify-between gap-2 border-t border-gray-200 pt-4 dark:border-gray-800">
+            {desktop && <LiveIndicator />}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-mr-2"
+              disabled={signingOut}
+              onClick={out}
+            >
+              <LogOut aria-hidden="true" />
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </aside>
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-gray-200 bg-white px-4 md:hidden dark:border-gray-800 dark:bg-gray-950">
+        <Wordmark />
+        <div className="flex items-center gap-1">
+          {!desktop && <LiveIndicator />}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Sign out"
+            title="Sign out"
+            disabled={signingOut}
+            onClick={out}
+          >
+            <LogOut aria-hidden="true" />
+          </Button>
+        </div>
       </header>
-      <main className="mx-auto max-w-5xl p-4">
+      <main className="min-w-0 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-8">
         <AddPasskeyPrompt />
         <Outlet />
       </main>
+      <Nav bar />
     </div>
   )
 }

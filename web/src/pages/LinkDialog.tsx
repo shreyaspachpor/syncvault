@@ -1,10 +1,13 @@
 import { timestampDate, timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { Copy } from 'lucide-react'
+import { useId, useState, type FormEvent } from 'react'
 import { errorText, links, queryClient } from '../api'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { Link } from '../gen/syncvault/v1/link_pb'
 import { Button } from '../components/button'
+import { DialogFooter } from '../components/dialog-footer'
+import { SuccessTick } from '../components/feedback'
 import { ErrorText, Field, input, link, Modal } from '../ui'
 
 function describe(l: Link) {
@@ -32,6 +35,7 @@ export default function LinkDialog({
   const [maxDownloads, setMaxDownloads] = useState('')
   const [url, setUrl] = useState('')
   const [copied, setCopied] = useState(false)
+  const formId = useId()
 
   const list = useQuery({
     queryKey: ['links', file.id],
@@ -73,7 +77,7 @@ export default function LinkDialog({
   return (
     <Modal open onClose={onClose} title={`Get link to ${file.name}`}>
       {url ? (
-        <div className="mb-4 flex flex-col gap-2">
+        <div className="mb-5 flex flex-col gap-3">
           <p className="text-sm">
             Anyone with this link can download {file.name}. Copy it now: it
             won’t be shown again.
@@ -87,11 +91,22 @@ export default function LinkDialog({
               onFocus={(e) => e.target.select()}
             />
             <Button
+              className="h-10 min-w-24 pointer-coarse:h-11"
               onClick={() =>
                 navigator.clipboard.writeText(url).then(() => setCopied(true))
               }
             >
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? (
+                <>
+                  <SuccessTick />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy aria-hidden="true" />
+                  Copy
+                </>
+              )}
             </Button>
           </div>
           <button className={`${link} self-start`} onClick={() => setUrl('')}>
@@ -99,7 +114,11 @@ export default function LinkDialog({
           </button>
         </div>
       ) : (
-        <form onSubmit={submit} className="mb-4 flex flex-col gap-3">
+        <form
+          id={formId}
+          onSubmit={submit}
+          className="mb-5 flex flex-col gap-3"
+        >
           <Field
             label="Password (optional)"
             type="password"
@@ -122,45 +141,44 @@ export default function LinkDialog({
             value={maxDownloads}
             onChange={(e) => setMaxDownloads(e.target.value)}
           />
-          <Button
-            type="submit"
-            className="self-start"
-            disabled={create.isPending}
-          >
-            Create link
-          </Button>
         </form>
       )}
 
       {active.length > 0 && (
         <section aria-label="Active links">
           <h3 className="mb-2 text-sm font-semibold">Active links</h3>
-          <ul className="mb-3 divide-y divide-gray-200 rounded-md border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {active.map((l) => (
               <li
                 key={l.id}
-                className="flex items-center gap-2 p-2 text-sm"
+                className="flex items-center gap-2 py-1.5 pr-1.5 pl-3 text-sm"
                 aria-label={`Link created ${l.createdAt ? timestampDate(l.createdAt).toLocaleString() : ''}`}
               >
                 <span className="flex-1">{describe(l)}</span>
-                <button
-                  className={link}
+                <Button
+                  variant="ghost"
+                  size="sm"
                   disabled={revoke.isPending}
                   onClick={() => revoke.mutate(l.id)}
                 >
                   Revoke
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
         </section>
       )}
       <ErrorText>{err && errorText(err)}</ErrorText>
-      <div className="flex justify-end">
+      <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           Done
         </Button>
-      </div>
+        {!url && (
+          <Button type="submit" form={formId} pending={create.isPending}>
+            Create link
+          </Button>
+        )}
+      </DialogFooter>
     </Modal>
   )
 }

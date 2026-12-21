@@ -59,7 +59,7 @@ export default function Login() {
         <>
           <Button
             type="button"
-
+            className="w-full"
             disabled={busy}
             onClick={() => {
               pw.reset()
@@ -70,7 +70,7 @@ export default function Login() {
               ? 'Waiting for passkey…'
               : 'Sign in with a passkey'}
           </Button>
-          <p className="text-center text-xs text-gray-500">
+          <p className="flex items-center gap-3 text-[13px] text-gray-600 dark:text-gray-300 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200 dark:before:bg-gray-800 dark:after:bg-gray-800">
             or use your password
           </p>
         </>
@@ -97,11 +97,12 @@ export default function Login() {
           type="submit"
           variant={passkeysSupported ? 'outline' : 'default'}
           disabled={busy}
+          pending={pw.isPending}
         >
-          {pw.isPending ? 'Signing in…' : 'Sign in'}
+          Sign in
         </Button>
       </form>
-      <p className="text-sm">
+      <p className="text-sm text-gray-600 dark:text-gray-300">
         New here?{' '}
         <Link to="/signup" className={link}>
           Create an account

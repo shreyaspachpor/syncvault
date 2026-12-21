@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Copy, Download, Lock, LockOpen, TriangleAlert } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { errorText, queryClient } from '../api'
@@ -12,11 +13,23 @@ import {
 } from '../crypto/keys'
 import { useUnlocked } from '../crypto/useUnlocked'
 import { Button, buttonVariants } from '../components/button'
+import { Skeleton } from '../components/list'
+import { SuccessTick } from '../components/feedback'
 import { ErrorText, Field, link, Modal } from '../ui'
 
 /** Plain-language statement shown wherever a recovery key is created. */
 const LOSS =
   'If you lose both your passphrase and your recovery key, the files in your vaults cannot be recovered by anyone, including the server’s operator.'
+
+/** The loss warning: visible (icon, tinted panel, bold) but in a calm voice. */
+function Warning() {
+  return (
+    <p className="flex gap-2.5 rounded-lg border border-red-600/30 bg-red-600/5 p-3 text-sm font-medium text-red-700 dark:border-red-400/30 dark:bg-red-400/5 dark:text-red-400">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>{LOSS}</span>
+    </p>
+  )
+}
 
 function RecoveryKeyDialog({
   recoveryKey,
@@ -35,14 +48,14 @@ function RecoveryKeyDialog({
       </p>
       <p
         data-testid="recovery-key"
-        className="mb-2 rounded-md border border-gray-300 bg-gray-50 p-3 font-mono text-sm break-all select-all dark:border-gray-700 dark:bg-gray-900"
+        className="mb-3 rounded-lg border border-gray-300 bg-gray-50 p-3 font-mono text-[15px] leading-6 break-all select-all dark:border-gray-700 dark:bg-gray-900"
       >
         {recoveryKey}
       </p>
-      <p className="mb-3 text-sm font-medium text-red-700 dark:text-red-400">
-        {LOSS}
-      </p>
-      <div className="mb-3 flex gap-2">
+      <div className="mb-3">
+        <Warning />
+      </div>
+      <div className="mb-4 flex gap-2">
         <Button
           variant="outline"
           onClick={() =>
@@ -51,6 +64,7 @@ function RecoveryKeyDialog({
               .then(() => setCopied(true))
           }
         >
+          {copied ? <SuccessTick /> : <Copy />}
           {copied ? 'Copied' : 'Copy'}
         </Button>
         <a
@@ -58,10 +72,11 @@ function RecoveryKeyDialog({
           download="syncvault-recovery-key.txt"
           href={`data:text/plain;charset=utf-8,${encodeURIComponent(`SyncVault recovery key\n${recoveryKey}\n`)}`}
         >
+          <Download aria-hidden="true" />
           Download
         </a>
       </div>
-      <label className="mb-3 flex items-center gap-2 text-sm">
+      <label className="mb-4 flex items-center gap-2 text-sm">
         <input
           type="checkbox"
           checked={saved}
@@ -99,11 +114,12 @@ function Setup() {
   }
   return (
     <>
-      <p className="text-sm">
+      <p className="text-sm text-gray-600 dark:text-gray-300">
         Vaults are folders the server cannot read: files are encrypted in your
         browser or desktop app before they leave it. Choose a passphrase and you
-        get a recovery key. {LOSS}
+        get a recovery key.
       </p>
+      <Warning />
       <form onSubmit={submit} className="flex flex-col gap-3">
         <Field
           label="Passphrase"
@@ -122,10 +138,12 @@ function Setup() {
           value={again}
           onChange={(e) => setAgain(e.target.value)}
         />
-        <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+        <div className="-my-2">
+          <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+        </div>
         <div>
-          <Button type="submit" disabled={m.isPending}>
-            {m.isPending ? 'Setting up…' : 'Set up encryption'}
+          <Button type="submit" pending={m.isPending}>
+            Set up encryption
           </Button>
         </div>
       </form>
@@ -184,10 +202,12 @@ export function UnlockForm({ onDone }: { onDone?: () => void }) {
         value={secret}
         onChange={(e) => setSecret(e.target.value)}
       />
-      <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      <div className="-my-2">
+        <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      </div>
       <div>
-        <Button type="submit" disabled={m.isPending}>
-          {m.isPending ? 'Unlocking…' : 'Unlock'}
+        <Button type="submit" pending={m.isPending}>
+          Unlock
         </Button>
       </div>
     </form>
@@ -218,13 +238,19 @@ function NewPassphrase({ onDone }: { onDone?: () => void }) {
         value={pass}
         onChange={(e) => setPass(e.target.value)}
       />
-      <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      <div className="-my-2">
+        <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+      </div>
       <div className="flex items-center gap-3">
-        <Button type="submit" disabled={m.isPending}>
+        <Button type="submit" pending={m.isPending}>
           Change passphrase
         </Button>
         {m.isSuccess && (
-          <span role="status" className="text-sm text-green-700">
+          <span
+            role="status"
+            className="flex items-center gap-1.5 text-sm text-gray-700 dark:text-gray-300"
+          >
+            <SuccessTick className="shrink-0 text-blue-600 dark:text-blue-400" />
             Passphrase changed. Your recovery key still works.
           </span>
         )}
@@ -237,13 +263,28 @@ function NewPassphrase({ onDone }: { onDone?: () => void }) {
 export default function Encryption() {
   const unlocked = useUnlocked()
   const keys = useQuery({ queryKey: ['keys'], queryFn: myKeys })
-  if (keys.error) return <ErrorText>{errorText(keys.error)}</ErrorText>
-  if (keys.isPending) return <p role="status">Loading…</p>
+  if (keys.error)
+    return (
+      <div className="-my-2">
+        <ErrorText>{errorText(keys.error)}</ErrorText>
+      </div>
+    )
+  if (keys.isPending)
+    return (
+      <div aria-busy="true" className="flex flex-col gap-3">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-10 w-full" />
+      </div>
+    )
   if (!keys.data) return <Setup />
   if (!unlocked)
     return (
       <>
-        <p className="text-sm">
+        <p className="flex items-start gap-2 text-sm">
+          <Lock
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-gray-500"
+          />
           Encryption is set up. Unlock it in this browser tab to open your
           vaults.
         </p>
@@ -252,15 +293,20 @@ export default function Encryption() {
     )
   return (
     <>
-      <p role="status" className="text-sm">
+      <p role="status" className="flex items-start gap-2 text-sm">
+        <LockOpen
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-blue-600 dark:text-blue-400"
+        />
         Encryption is unlocked in this tab. It locks when you close the tab or
         sign out.
       </p>
       <div>
         <Button variant="outline" onClick={lock}>
-          Lock now
+          <Lock /> Lock now
         </Button>
       </div>
+      <hr className="border-gray-200 dark:border-gray-800" />
       <NewPassphrase />
     </>
   )
@@ -325,13 +371,15 @@ export function NewVaultDialog({ onClose }: { onClose: () => void }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+        <div className="-my-2">
+          <ErrorText>{m.error && errorText(m.error)}</ErrorText>
+        </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={m.isPending}>
-            {m.isPending ? 'Creating…' : 'Create vault'}
+          <Button type="submit" pending={m.isPending}>
+            Create vault
           </Button>
         </div>
       </form>
