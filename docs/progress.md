@@ -451,3 +451,19 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Uploads wait until a shared folder has loaded; before, one started too early went to the wrong parent and failed.
 - Production images cross-compile for ARM (`docker buildx build --platform linux/arm64`).
 - Known gap: the web app has no manifest or service worker, so it is not an installable PWA, although the README and the spec say so.
+
+## Live demo and limits for strangers (2026-12-21)
+
+- The demo runs on one AWS t4g.small at https://vaultzen.duckdns.org. Production images cross-compile for ARM.
+- Rate limits used Caddy's address for every visitor, so all visitors shared one login limit. `TRUSTED_PROXY` (fixed to `caddy` in the production compose file) now takes the visitor's address from the last `X-Forwarded-For` entry, and only when the peer really is that host.
+- `MAX_ACCOUNTS` and `SIGNUP_LIMIT_PER_HOUR` limit password and passkey sign-ups (0 = off, the default). The count runs behind an advisory lock, so concurrent sign-ups cannot overshoot. The demo allows 10 accounts, 3 sign-ups an hour per address and 250 MiB per new account.
+- `deploy/egress-cap.sh` stops Caddy at 80 GB sent in a month and limits the server to 100 Mbit/s, because AWS bills traffic above 100 GB.
+- The nightly simulator runs had never started, because of GitHub's billing block; they start now that the repository is public. The first real one found a lost edit (seed 61585), fixed separately.
+- Uploads wait until a shared folder has loaded; before, one started too early went to the wrong parent and failed.
+- Known gaps: no off-site backups, file contents are not backed up, and unfinished uploads count against no quota until garbage collection removes them after 48 hours.
+
+## Redesign (2026-12-21)
+
+- Every page was redesigned on the graphite and teal colors: a sidebar on desktop, a tab bar on phones, a real file table, a floating selection bar, icons per file type (`lucide-react`) and a self-hosted font (Hanken Grotesk, OFL).
+- Button motion is adapted from freefrontend.com's CSS button library (the user's pick): a rising fill, a slanted wipe for deleting, joined groups, a drawn tick. It stops under reduced motion.
+- Sign-in, sign-up and link-device use GlassCard from bilalgursen/liquid-glass (MIT, copied verbatim to `web/src/components/liquid-glass`, loaded only there). Without WebGL2 or with reduced motion the card is plain. Phones get still glass: redrawing every frame ran at 15 fps with the processor fully busy.

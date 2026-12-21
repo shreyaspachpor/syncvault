@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the SyncVault outbound traffic cap every minute
+
+[Timer]
+OnBootSec=30s
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
