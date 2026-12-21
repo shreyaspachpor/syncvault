@@ -77,7 +77,7 @@ corrupt)
 esac
 
 # sync first: an empty file after a power cut would count as corrupt and close the site.
-printf '%s %s %s\n' "$month" "$total" "$tx" >"$state.tmp" && sync "$state.tmp" && mv -f "$state.tmp" "$state" || die "cannot write $state"
+printf '%s %s %s\n' "$month" "$total" "$tx" >"$state.tmp" && { sync "$state.tmp" 2>/dev/null || :; } && mv -f "$state.tmp" "$state" || die "cannot write $state"
 
 if [ "$total" -ge "$limit" ]; then
 	running=$(dc ps -q --status running caddy) || die "docker compose ps failed; cannot check caddy"
