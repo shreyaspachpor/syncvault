@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -21,17 +22,67 @@ const GlassCard = lazy(() =>
   import('./liquid-glass/glass-card').then((m) => ({ default: m.GlassCard })),
 )
 
-/** Glass needs WebGL2 and motion; without either the plain card stays. */
-function useGlassWanted() {
-  const [wanted, setWanted] = useState(false)
+const slowKey = 'sv.slow'
+
+/** Too weak for the glass: no WebGL2 on a real graphics card (drawn in software it freezes the page), or two cores at most. */
+function isWeak() {
+  const gl = document
+    .createElement('canvas')
+    .getContext('webgl2', { failIfMajorPerformanceCaveat: true })
+  if (!gl) return true
+  // Not every browser reports software drawing as a performance caveat, so check the driver's name too.
+  const info = gl.getExtension('WEBGL_debug_renderer_info')
+  const name = String(
+    gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+  )
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+  return (
+    /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name) ||
+    navigator.hardwareConcurrency <= 2
+  )
+}
+
+/** Which look this computer gets: glass, or the plain card (with a still picture behind it when it is slow). */
+function useLook() {
+  const [look, setLook] = useState<'plain' | 'glass' | 'still'>('plain')
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const gl = document.createElement('canvas').getContext('webgl2')
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser capability, known only after mount
-    if (gl) setWanted(true)
+    setLook(sessionStorage.getItem(slowKey) || isWeak() ? 'still' : 'glass')
   }, [])
-  return wanted
+  const onSlow = useCallback(() => {
+    sessionStorage.setItem(slowKey, '1')
+    setLook('still')
+  }, [])
+  return { look, onSlow }
+}
+
+/** Times the first frames once the glass is up and reports a computer that cannot keep 40 a second. */
+function SpeedCheck({ onSlow }: { onSlow: () => void }) {
+  useEffect(() => {
+    let id = 0
+    let frames = 0
+    let start = 0
+    const born = performance.now()
+    const frame = (t: number) => {
+      // A hidden tab draws no frames, which says nothing about the computer.
+      if (document.hidden) return
+      if (!start) {
+        // The first moments are spent setting up.
+        if (t - born > 800) start = t
+      } else {
+        frames++
+        if (t - start >= 1200) {
+          if ((frames / (t - start)) * 1000 < 40) onSlow()
+          return
+        }
+      }
+      id = requestAnimationFrame(frame)
+    }
+    id = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(id)
+  }, [onSlow])
+  return null
 }
 
 // Redrawing the glass every frame keeps a phone's processor fully busy, so phones get still glass.
@@ -73,8 +124,8 @@ function Slot({
 }
 
 export function AuthShell({ children }: { children: ReactNode }) {
-  const wanted = useGlassWanted()
-  const moving = useVisible() && !phone
+  const { look, onSlow } = useLook()
+  const moving = useVisible() && !phone && look !== 'still'
   const [node] = useState(() => {
     const n = document.createElement('div')
     n.className = 'contents'
@@ -115,7 +166,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
       data-paused={moving ? undefined : ''}
     >
       <AuthScene />
-      {wanted ? (
+      {look === 'glass' ? (
         <Suspense fallback={plain}>
           <GlassCard
             live={moving}
@@ -125,6 +176,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
           >
             <Slot node={node} focus={focus} />
           </GlassCard>
+          <SpeedCheck onSlow={onSlow} />
         </Suspense>
       ) : (
         plain
