@@ -43,6 +43,28 @@ $dc up -d --wait server
 
 `deploy/test-backup.sh` proves the round trip on a running stack: it registers a user, takes a dump, stops the server, drops the database, restores, and checks the user exists and can log in again. Run it after changing anything in `deploy/backup/`: `sh deploy/test-backup.sh` (set `ENV_FILE` if not `.env.prod`). Do not run it on a production stack with live users; it stops the API for a few seconds.
 
+## Monthly traffic cap
+
+AWS charges for data sent above a free 100 GB a month. `deploy/egress-cap.sh` runs every minute (systemd timer) on the host, adds the growth of the default interface's `tx_bytes` to a per-UTC-month total in `/var/lib/syncvault/egress.state` (`<month> <total bytes> <last tx_bytes>`), and at `LIMIT_GB` (default 80, decimal GB) runs `docker compose ... stop caddy`. The site stays down, and the script stops caddy again if someone restarts it, until the next month, when the script starts caddy again, but only if it was the one that stopped it (marker `/var/lib/syncvault/caddy-stopped-by-cap`). It also limits the interface to 100 Mbit/s with `tc tbf` (re-applied after reboots), so a minute adds at most about 0.75 GB: the total can pass the limit by roughly that much, about 81.5 GB worst case with a late timer tick.
+
+Failure choices: a corrupt state file is moved to `egress.state.corrupt`, logged, and treated as "cap reached" (usage unknown, money at stake). A missing state file starts the month at the bytes sent since boot (an overcount). A missing interface, unreadable counter, `tc` or docker error is logged and the run fails, but the site is left as it is: those say nothing about usage, and a flaky check must not take the site down.
+
+Install (as root on the VM, from `/opt/syncvault`):
+
+```sh
+cp deploy/egress-cap.service deploy/egress-cap.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now egress-cap.timer
+systemctl start egress-cap.service && journalctl -u egress-cap.service -n 5   # first run
+```
+
+- This month's total: `awk '{printf "%s: %.2f GB\n", $1, $2/1e9}' /var/lib/syncvault/egress.state`. Events (limit reached, restart, errors): `journalctl -u egress-cap.service`.
+- Raise the limit: `systemctl edit egress-cap.service`, add `[Service]` and `Environment=LIMIT_GB=90`, save. Within a minute the script sees the total is under the limit and starts caddy again. Without raising it, a manual `$dc start caddy` is undone at the next run.
+- Reset a wrong total: delete `egress.state` (the month then restarts at the bytes sent since boot).
+- Test: `sh deploy/test-egress-cap.sh` (stubs docker, tc and date; safe anywhere).
+
+AWS counts slightly differently (its own metering, other traffic types, its own month boundaries), so this is a safety margin of about 20 GB, not a meter. Check the AWS billing page now and then.
+
 ## Upgrade
 
 ```sh
