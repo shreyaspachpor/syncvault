@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,10 @@ type Config struct {
 	LoginRateLimit int
 	// QuotaBytesDefault is the storage quota new accounts get.
 	QuotaBytesDefault int64
+	// TrustedProxy is the host name of the reverse proxy whose X-Forwarded-For is believed ("" = never).
+	TrustedProxy string
+	// MaxAccounts caps total accounts and SignupLimitPerHour caps sign-ups per client IP per hour (0 = no limit).
+	MaxAccounts, SignupLimitPerHour int
 	// RetentionInterval is how often the trash and version retention job runs.
 	RetentionInterval time.Duration
 	// GC timings (see .env.example): grace and orphan age, and how often each job runs.
@@ -76,6 +81,17 @@ func Load() (Config, error) {
 		return Config{}, errors.New("LOGIN_RATE_LIMIT_PER_MINUTE must be an integer >= 1")
 	}
 	c.LoginRateLimit = n
+	if c.TrustedProxy = os.Getenv("TRUSTED_PROXY"); strings.ContainsAny(c.TrustedProxy, " /:,") {
+		return Config{}, errors.New("TRUSTED_PROXY must be a bare host name such as caddy, or empty")
+	}
+	for _, d := range []struct {
+		key string
+		dst *int
+	}{{"MAX_ACCOUNTS", &c.MaxAccounts}, {"SIGNUP_LIMIT_PER_HOUR", &c.SignupLimitPerHour}} {
+		if *d.dst, err = strconv.Atoi(opt(d.key, "0")); err != nil || *d.dst < 0 {
+			return Config{}, fmt.Errorf("%s must be an integer >= 0 (0 = no limit)", d.key)
+		}
+	}
 	if c.RetentionInterval, err = time.ParseDuration(opt("RETENTION_INTERVAL", "1h")); err != nil || c.RetentionInterval <= 0 {
 		return Config{}, errors.New("RETENTION_INTERVAL must be a positive duration such as 1h")
 	}

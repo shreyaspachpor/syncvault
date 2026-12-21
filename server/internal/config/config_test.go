@@ -57,3 +57,26 @@ func TestLoadLoginRateLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSignupSettings(t *testing.T) {
+	setAll(t)
+	c, err := Load()
+	if err != nil || c.MaxAccounts != 0 || c.SignupLimitPerHour != 0 || c.TrustedProxy != "" {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	t.Setenv("MAX_ACCOUNTS", "10")
+	t.Setenv("SIGNUP_LIMIT_PER_HOUR", "3")
+	t.Setenv("TRUSTED_PROXY", "caddy")
+	if c, err = Load(); err != nil || c.MaxAccounts != 10 || c.SignupLimitPerHour != 3 || c.TrustedProxy != "caddy" {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+	for k, v := range map[string]string{"MAX_ACCOUNTS": "-1", "SIGNUP_LIMIT_PER_HOUR": "x", "TRUSTED_PROXY": "10.0.0.1:80"} {
+		t.Run(k, func(t *testing.T) {
+			setAll(t)
+			t.Setenv(k, v)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+				t.Fatalf("want error naming %s, got %v", k, err)
+			}
+		})
+	}
+}

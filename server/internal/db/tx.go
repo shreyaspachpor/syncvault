@@ -20,3 +20,14 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(q *Queries) error) er
 	}
 	return tx.Commit(ctx)
 }
+
+// LockAndCountUsers takes the sign-up advisory lock (held until the transaction ends) and then counts accounts, so
+// sign-ups that check a limit run one at a time. It is a separate statement so the count sees earlier commits.
+// (Hand-written, not sqlc; q must be inside a transaction.)
+func (q *Queries) LockAndCountUsers(ctx context.Context) (n int64, err error) {
+	if _, err = q.db.Exec(ctx, `SELECT pg_advisory_xact_lock(7311001)`); err != nil {
+		return 0, err
+	}
+	err = q.db.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n)
+	return n, err
+}
