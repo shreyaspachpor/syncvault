@@ -90,6 +90,8 @@ export default function Files() {
   const ns = mount?.namespaceId ?? q.data?.path.at(-1)?.namespaceId ?? ''
   const share = ns ? shares.find((s) => s.namespaceId === ns) : undefined
   const readOnly = share?.role === 'viewer'
+  // Until a folder has loaded, its namespace (and so whether it is a vault) is unknown: nothing may be added yet.
+  const ready = !folderId || !!q.data
   const unlocked = useUnlocked()
   const locked = !!share?.encrypted && !unlocked
   // Where uploads and new folders go: a share's root has no parent id, only its namespace.
@@ -146,6 +148,10 @@ export default function Files() {
       e.preventDefault()
       depth = 0
       setDragging(false)
+      if (!ready) {
+        setNotice('This folder is still loading. Drop the files again.')
+        return
+      }
       const dropped: File[] = []
       let folders = 0
       for (const item of e.dataTransfer.items) {
@@ -173,7 +179,7 @@ export default function Files() {
       window.removeEventListener('dragleave', leave)
       window.removeEventListener('drop', drop)
     }
-  }, [parentId, ns, readOnly])
+  }, [parentId, ns, readOnly, ready])
 
   function focusRow(i: number) {
     const n = Math.max(0, Math.min(entries.length - 1, i))
@@ -274,23 +280,26 @@ export default function Files() {
         {!readOnly && (
           <button
             className={primary}
+            disabled={!ready}
             onClick={() => fileInput.current?.click()}
           >
             Upload
           </button>
         )}
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          aria-label="Upload files"
-          className="sr-only"
-          tabIndex={-1}
-          onChange={(e) => {
-            upload([...(e.target.files ?? [])])
-            e.target.value = ''
-          }}
-        />
+        {ready && (
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            aria-label="Upload files"
+            className="sr-only"
+            tabIndex={-1}
+            onChange={(e) => {
+              upload([...(e.target.files ?? [])])
+              e.target.value = ''
+            }}
+          />
+        )}
         <input
           ref={versionInput}
           type="file"
@@ -313,6 +322,7 @@ export default function Files() {
         {!readOnly && (
           <button
             className={secondary}
+            disabled={!ready}
             onClick={() => setDialog({ kind: 'new' })}
           >
             New folder

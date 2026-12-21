@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 
 	"connectrpc.com/connect"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -29,6 +30,14 @@ type Service struct {
 	loginLimit int
 	// Quota is the quota_bytes new accounts get (QUOTA_BYTES_DEFAULT).
 	Quota int64
+	// TrustedProxy, MaxAccounts and SignupLimitPerHour are TRUSTED_PROXY, MAX_ACCOUNTS and SIGNUP_LIMIT_PER_HOUR.
+	TrustedProxy                    string
+	MaxAccounts, SignupLimitPerHour int
+}
+
+// clientIP is the visitor's IP behind the trusted proxy.
+func (s *Service) clientIP(ctx context.Context, p connect.Peer, h http.Header) string {
+	return ClientIP(ctx, s.TrustedProxy, p.Addr, h)
 }
 
 // DefaultQuota is the spec's default quota: 5 GiB.
@@ -72,6 +81,9 @@ func (s *Service) Register(ctx context.Context, req *connect.Request[v1.Register
 	if err != nil {
 		return nil, err
 	}
+	if err := s.allowSignup(ctx, s.clientIP(ctx, req.Peer(), req.Header())); err != nil {
+		return nil, err
+	}
 	hash, err := HashPassword(m.GetPassword())
 	if err != nil {
 		return nil, Internal(ctx, s.log, err)
@@ -79,7 +91,7 @@ func (s *Service) Register(ctx context.Context, req *connect.Request[v1.Register
 	var sess *v1.Session
 	var d db.Device
 	err = db.InTx(ctx, s.pool, func(q *db.Queries) error {
-		uid, err := users.Create(ctx, q, pgtype.UUID{}, email, &hash, name, s.Quota)
+		uid, err := users.Create(ctx, q, pgtype.UUID{}, email, &hash, name, s.Quota, s.MaxAccounts)
 		if err != nil {
 			return err
 		}
@@ -88,6 +100,9 @@ func (s *Service) Register(ctx context.Context, req *connect.Request[v1.Register
 	})
 	if errors.Is(err, users.ErrEmailTaken) {
 		return nil, emailTaken()
+	}
+	if errors.Is(err, users.ErrAccountLimit) {
+		return nil, errAccountLimit()
 	}
 	if err != nil {
 		return nil, Internal(ctx, s.log, err)
@@ -111,7 +126,7 @@ func (s *Service) Login(ctx context.Context, req *connect.Request[v1.LoginReques
 	if err != nil {
 		return nil, err
 	}
-	if err := s.allowLogin(ctx, PeerIP(req.Peer().Addr), email); err != nil {
+	if err := s.allowLogin(ctx, s.clientIP(ctx, req.Peer(), req.Header()), email); err != nil {
 		return nil, err
 	}
 	u, err := s.q.GetUserByEmail(ctx, email)

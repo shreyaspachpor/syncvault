@@ -1,0 +1,8 @@
+[Unit]
+Description=Monthly outbound traffic cap for SyncVault
+
+[Service]
+Type=oneshot
+# Change the limit with: systemctl edit egress-cap.service  ([Service] Environment=LIMIT_GB=90)
+Environment=LIMIT_GB=80
+ExecStart=/bin/sh /opt/syncvault/deploy/egress-cap.sh
