@@ -1,19 +1,20 @@
+import { ChevronDown } from 'lucide-react'
 import {
   useEffect,
   useId,
   useRef,
   type InputHTMLAttributes,
   type ReactNode,
+  type SelectHTMLAttributes,
 } from 'react'
+import { AuthShell } from './components/auth-card'
+import { Wordmark } from './components/wordmark'
 
 const focus =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600'
-export const btn = `inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium disabled:opacity-60 ${focus}`
-export const primary = `${btn} bg-blue-600 text-white hover:bg-blue-700`
-export const secondary = `${btn} border border-gray-300 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800`
-export const danger = `${btn} bg-red-600 text-white hover:bg-red-700`
-export const link = `rounded text-sm text-blue-700 underline hover:no-underline dark:text-blue-400 ${focus}`
-export const input = `w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-900 ${focus}`
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+export const link = `rounded text-sm font-medium text-blue-700 underline-offset-4 hover:underline dark:text-blue-300 ${focus}`
+/** Text input look; also fits <textarea>. Solid background, 16px on phones so iOS does not zoom. */
+export const input = `h-10 w-full rounded-lg border border-input bg-white px-3 text-base text-gray-900 transition-colors placeholder:text-gray-500 hover:border-gray-400 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 focus-visible:outline-none disabled:opacity-50 sm:text-sm pointer-coarse:h-11 dark:bg-gray-950 dark:text-gray-100 dark:hover:border-gray-600`
 
 export function Field({
   label,
@@ -22,7 +23,7 @@ export function Field({
 }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId()
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
@@ -33,11 +34,36 @@ export function Field({
         {...props}
       />
       {hint && (
-        <p id={`${id}-hint`} className="text-xs text-gray-500">
+        <p
+          id={`${id}-hint`}
+          className="text-[13px] text-gray-600 dark:text-gray-300"
+        >
           {hint}
         </p>
       )}
     </div>
+  )
+}
+
+/** A native <select> with our look (pass an aria-label or wrap it in a label). */
+export function Select({
+  className = '',
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative inline-block">
+      <select
+        className={`${input} cursor-pointer appearance-none pr-9 ${className}`}
+        {...props}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-gray-500"
+      />
+    </span>
   )
 }
 
@@ -50,6 +76,7 @@ export function ErrorText({ children }: { children: ReactNode }) {
   )
 }
 
+/** The sign-in / sign-up / link-device layout: a scene of syncing blocks with the form on a glass card. */
 export function AuthCard({
   title,
   children,
@@ -58,20 +85,20 @@ export function AuthCard({
   children: ReactNode
 }) {
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-gray-200 p-6 dark:border-gray-800">
-        <div>
-          <p className="text-sm font-semibold text-blue-600">SyncVault</p>
-          <h1 className="text-2xl font-bold">{title}</h1>
+    <AuthShell>
+      <div className="flex flex-col gap-5 p-7 sm:p-9">
+        <div className="flex flex-col gap-4">
+          <Wordmark />
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         </div>
         {children}
       </div>
-    </main>
+    </AuthShell>
   )
 }
 
 const modalBox =
-  'm-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-gray-200 p-6'
+  'm-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-gray-200 p-6 shadow-2xl'
 
 /** A modal <dialog>; open/close is driven by the open prop, Esc calls onClose. className replaces the box styling (e.g. a side panel). */
 export function Modal({
@@ -99,9 +126,9 @@ export function Modal({
       ref={ref}
       aria-labelledby={id}
       onClose={onClose}
-      className={`${className} bg-white text-gray-900 backdrop:bg-black/50 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-100`}
+      className={`${className} bg-white text-gray-900 backdrop:bg-gray-950/50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-100`}
     >
-      <h2 id={id} className="mb-3 text-lg font-semibold">
+      <h2 id={id} className="mb-3 text-base font-semibold">
         {title}
       </h2>
       {children}

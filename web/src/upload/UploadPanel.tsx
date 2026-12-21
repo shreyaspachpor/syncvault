@@ -1,4 +1,6 @@
-import { link } from '../ui'
+import { Button } from '../components/button'
+import { FileIcon } from '../components/file-icon'
+import { Progress, SuccessTick } from '../components/feedback'
 import { fmtBytes } from '../format'
 import { cancelUpload, clearFinished, useUploads, type Job } from './uploads'
 
@@ -25,58 +27,71 @@ export default function UploadPanel() {
   return (
     <section
       aria-label="Uploads"
-      className="mb-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+      className="mb-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800"
     >
-      <div className="mb-2 flex items-center gap-3 text-sm">
+      <div className="mb-3 flex items-center gap-3 text-sm">
         <span className="font-medium">
           {running
             ? `Uploading ${running} of ${jobs.length}`
             : 'Uploads finished'}
         </span>
-        <progress
-          aria-label="All uploads"
-          className="h-2 flex-1"
-          max={size || 1}
+        <Progress
+          label="All uploads"
           value={size ? sent : 1}
+          max={size || 1}
+          className="flex-1"
         />
         {!running && (
-          <button className={link} onClick={clearFinished}>
+          <Button variant="ghost" size="sm" onClick={clearFinished}>
             Clear
-          </button>
+          </Button>
         )}
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex max-h-64 flex-col gap-3 overflow-y-auto">
         {jobs.map((j) => (
           <li key={j.id} className="text-sm">
-            <div className="flex items-center gap-2">
+            <div className="mb-1.5 flex items-center gap-2.5">
+              <FileIcon name={j.name} />
               <span className="min-w-0 flex-1 truncate">{j.name}</span>
-              <span className="text-gray-500">{fmtBytes(j.size)}</span>
-              <span role="status" className="w-24 text-right">
+              <span className="text-[13px] text-gray-500 tabular-nums">
+                {fmtBytes(j.size)}
+              </span>
+              <span
+                role="status"
+                className="flex w-24 items-center justify-end gap-1 text-right text-[13px] text-gray-600 dark:text-gray-300"
+              >
+                {j.status === 'done' && (
+                  <SuccessTick className="size-3.5 text-blue-600 dark:text-blue-400" />
+                )}
                 {label[j.status]}
               </span>
               {active(j) && (
-                <button
-                  className={link}
+                <Button
+                  variant="ghost"
+                  size="xs"
                   aria-label={`Cancel upload of ${j.name}`}
                   onClick={() => cancelUpload(j.id)}
                 >
                   Cancel
-                </button>
+                </Button>
               )}
             </div>
-            <progress
-              aria-label={`Upload of ${j.name}`}
-              className="h-1.5 w-full"
-              max={j.size || 1}
+            <Progress
+              label={`Upload of ${j.name}`}
               value={j.size ? j.sent : j.status === 'done' ? 1 : 0}
+              max={j.size || 1}
+              className="h-1"
             />
             {j.error && (
-              <p role="alert" className="text-red-600 dark:text-red-400">
+              <p role="alert" className="mt-1 text-red-600 dark:text-red-400">
                 {j.error}
               </p>
             )}
             {j.savedAs && (
-              <p role="status" className="text-amber-700 dark:text-amber-400">
+              <p
+                role="status"
+                className="mt-1 text-amber-700 dark:text-amber-400"
+              >
                 A file with this name already exists, so it was saved as “
                 {j.savedAs}”.
               </p>

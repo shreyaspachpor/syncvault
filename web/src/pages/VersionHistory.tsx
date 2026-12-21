@@ -4,10 +4,13 @@ import { useState } from 'react'
 import { errorText, files, queryClient } from '../api'
 import { ago, fmtBytes } from '../format'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
-import { ErrorText, Modal, danger, link, secondary } from '../ui'
+import { X } from 'lucide-react'
+import { Button } from '../components/button'
+import { Badge } from '../components/feedback'
+import { Skeleton } from '../components/skeleton'
+import { ErrorText, Modal } from '../ui'
 import { downloadFile } from '../upload/download'
 
-const badge = 'rounded px-1.5 py-0.5 text-xs font-medium'
 const originLabel: Record<string, string> = {
   restore: 'Restored',
   conflict: 'Conflict',
@@ -51,89 +54,97 @@ export default function VersionHistory({
       open
       onClose={onClose}
       title={`Version history: ${file.name}`}
-      className="m-0 ml-auto h-full max-h-none w-full max-w-none overflow-y-auto border-l border-gray-200 p-6 sm:w-96"
+      className="m-0 ml-auto h-full max-h-none w-full max-w-none overflow-y-auto border-l border-gray-200 p-6 sm:w-96 [&>h2]:mb-4 [&>h2]:pr-10 [&>h2]:text-lg [&>h2]:break-words"
     >
-      <button className={`${link} mb-4`} onClick={onClose}>
-        Close
-      </button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Close"
+        title="Close"
+        className="absolute top-4 right-4"
+        onClick={onClose}
+      >
+        <X aria-hidden="true" />
+      </Button>
       <ErrorText>
         {(q.error && errorText(q.error)) ||
           (restore.error && errorText(restore.error)) ||
           (download.error && errorText(download.error))}
       </ErrorText>
       {q.isPending ? (
-        <p role="status">Loading…</p>
+        <div role="status" className="flex flex-col gap-4">
+          <span className="sr-only">Loading…</span>
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-16" />
+          ))}
+        </div>
       ) : (
-        <ol aria-label="Versions" className="flex flex-col gap-3">
+        <ol
+          aria-label="Versions"
+          className="divide-y divide-gray-200 dark:divide-gray-800"
+        >
           {versions.map((v, i) => (
             <li
               key={String(v.versionNo)}
               aria-label={`Version ${v.versionNo}`}
-              className="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+              className="py-4 text-sm first:pt-0"
             >
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <span className="font-medium">
+                <span className="font-semibold">
                   Version {String(v.versionNo)}
                 </span>
-                {i === 0 && (
-                  <span
-                    className={`${badge} bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300`}
-                  >
-                    Current
-                  </span>
-                )}
+                {i === 0 && <Badge tone="accent">Current</Badge>}
                 {originLabel[v.origin] && (
-                  <span
-                    className={`${badge} bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300`}
-                  >
-                    {originLabel[v.origin]}
-                  </span>
+                  <Badge>{originLabel[v.origin]}</Badge>
                 )}
               </div>
-              <p className="text-gray-500">
+              <p className="text-[13px] text-gray-500 tabular-nums">
                 {fmtBytes(Number(v.size))}
                 {v.deviceName && ` · ${v.deviceName}`}
                 {v.createdAt && ` · ${ago(timestampDate(v.createdAt))}`}
               </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  className={secondary}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
                   disabled={download.isPending}
                   aria-label={`Download version ${v.versionNo}`}
                   onClick={() => download.mutate(v.versionNo)}
                 >
                   Download
-                </button>
+                </Button>
                 {i > 0 &&
                   !readOnly &&
                   (confirming === v.versionNo ? (
                     <>
-                      <button
-                        className={danger}
-                        disabled={restore.isPending}
+                      <Button
+                        size="sm"
+                        pending={restore.isPending}
                         onClick={() => restore.mutate(v.versionNo)}
                       >
                         {restore.isPending ? 'Restoring…' : 'Confirm restore'}
-                      </button>
-                      <button
-                        className={secondary}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => setConfirming(null)}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button
-                      className={secondary}
+                    <Button
+                      variant="outline"
+                      size="sm"
                       aria-label={`Restore version ${v.versionNo}`}
                       onClick={() => setConfirming(v.versionNo)}
                     >
                       Restore this version
-                    </button>
+                    </Button>
                   ))}
               </div>
               {confirming === v.versionNo && (
-                <p className="mt-2 text-gray-600 dark:text-gray-400">
+                <p className="mt-2 text-gray-600 dark:text-gray-300">
                   This saves version {String(v.versionNo)} as a new current
                   version. Nothing is lost.
                 </p>

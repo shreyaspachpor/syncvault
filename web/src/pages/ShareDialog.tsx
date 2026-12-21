@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Lock } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { errorText, queryClient, reasonOf, shares, useSession } from '../api'
@@ -6,16 +7,10 @@ import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
 import { grantAccess, removeVaultMember, rotateVault } from '../crypto/keys'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { SharedFolder } from '../gen/syncvault/v1/share_pb'
-import {
-  danger,
-  ErrorText,
-  Field,
-  input,
-  link,
-  Modal,
-  primary,
-  secondary,
-} from '../ui'
+import { Button } from '../components/button'
+import { DialogFooter } from '../components/dialog-footer'
+import { SuccessTick } from '../components/feedback'
+import { ErrorText, Field, Modal, Select } from '../ui'
 
 const refresh = () => {
   for (const key of ['shared', 'members', 'folder'])
@@ -39,6 +34,7 @@ export default function ShareDialog({
   const [created, setCreated] = useState('')
   const ns = share?.namespaceId || created
   const [email, setEmail] = useState('')
+  const [invited, setInvited] = useState('')
   const [role, setRole] = useState('viewer')
 
   const members = useQuery({
@@ -66,6 +62,7 @@ export default function ShareDialog({
     },
     onSuccess: (res) => {
       setCreated(res.namespaceId)
+      setInvited(email.trim())
       setEmail('')
       refresh()
     },
@@ -103,16 +100,19 @@ export default function ShareDialog({
   return (
     <Modal open onClose={onClose} title={`Share ${folder.name}`}>
       {share?.encrypted && (
-        <p className="mb-3 text-sm">
-          🔒 This is an encrypted vault. Invitees must have set up encryption
-          (Settings) first; the vault key is sealed to them here, in your
-          browser. Removing someone also rotates the vault key, so they cannot
-          read files added afterwards. Files they could already open stay
-          readable to them: that cannot be taken back.
-        </p>
+        <div className="mb-4 flex gap-2.5 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+          <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <p>
+            This is an encrypted vault. Invitees must have set up encryption
+            (Settings) first; the vault key is sealed to them here, in your
+            browser. Removing someone also rotates the vault key, so they cannot
+            read files added afterwards. Files they could already open stay
+            readable to them: that cannot be taken back.
+          </p>
+        </div>
       )}
       {owner && (
-        <form onSubmit={submit} className="mb-4 flex flex-col gap-3">
+        <form onSubmit={submit} className="mb-5 flex flex-col gap-3">
           <Field
             label="Email"
             type="email"
@@ -122,52 +122,66 @@ export default function ShareDialog({
             onChange={(e) => setEmail(e.target.value)}
           />
           <div className="flex items-end gap-2">
-            <label className="flex flex-1 flex-col gap-1 text-sm font-medium">
+            <label className="flex flex-1 flex-col gap-1.5 text-sm font-medium">
               Role
-              <select
-                className={input}
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-              >
+              <Select value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="viewer">Viewer (can view and download)</option>
                 <option value="editor">Editor (can change files)</option>
-              </select>
+              </Select>
             </label>
-            <button
+            <Button
               type="submit"
-              className={primary}
-              disabled={invite.isPending}
+              pending={invite.isPending}
+              className="h-10 pointer-coarse:h-11"
             >
               Invite
-            </button>
+            </Button>
           </div>
+          {invited && !email && (
+            <p
+              role="status"
+              className="flex items-center gap-1.5 text-sm text-blue-700 dark:text-blue-300"
+            >
+              <SuccessTick />
+              Invited {invited}
+            </p>
+          )}
         </form>
       )}
 
       {ns && (
         <section aria-label="People with access">
           <h3 className="mb-2 text-sm font-semibold">People with access</h3>
-          <ul className="mb-3 divide-y divide-gray-200 rounded-md border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+            {members.isPending && (
+              <li className="p-3 text-sm text-gray-500">Loading…</li>
+            )}
             {members.data?.members.map((m) => (
               <li
                 key={m.userId}
                 aria-label={m.email}
-                className="flex flex-wrap items-center gap-2 p-2 text-sm"
+                className="flex flex-wrap items-center gap-3 p-3 text-sm"
               >
+                <span
+                  aria-hidden="true"
+                  className="grid size-8 shrink-0 place-items-center rounded-full bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300"
+                >
+                  {(m.displayName || m.email).charAt(0)}
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">
                     {m.displayName}
                     {m.userId === me && ' (you)'}
                   </span>
-                  <span className="block truncate text-gray-500">
+                  <span className="block truncate text-[13px] text-gray-500">
                     {m.email}
                   </span>
                 </span>
                 {owner && m.role !== 'owner' ? (
                   <>
-                    <select
+                    <Select
                       aria-label={`Role for ${m.email}`}
-                      className="rounded-md border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-700 dark:bg-gray-900"
+                      className="h-9! w-auto! text-sm pointer-coarse:h-11!"
                       value={m.role}
                       disabled={change.isPending}
                       onChange={(e) =>
@@ -179,15 +193,16 @@ export default function ShareDialog({
                     >
                       <option value="viewer">Viewer</option>
                       <option value="editor">Editor</option>
-                    </select>
-                    <button
-                      className={link}
+                    </Select>
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       aria-label={`Remove ${m.email}`}
                       disabled={remove.isPending}
                       onClick={() => remove.mutate(m.userId)}
                     >
                       Remove
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <span className="text-gray-500 capitalize">{m.role}</span>
@@ -203,38 +218,39 @@ export default function ShareDialog({
       </ErrorText>
       {share?.encrypted &&
         (share.role === 'owner' || share.role === 'editor') && (
-          <div className="mb-3 text-sm">
-            <button
-              className={secondary}
-              disabled={rotate.isPending}
+          <div className="mt-2 flex items-center gap-3 text-sm">
+            <Button
+              variant="outline"
+              pending={rotate.isPending}
               onClick={() => rotate.mutate()}
             >
               Rotate key
-            </button>
+            </Button>
             {rotate.isSuccess && (
               <span
                 role="status"
-                className="ml-2 text-green-700 dark:text-green-400"
+                className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300"
               >
+                <SuccessTick />
                 Key rotated: new files use a new key.
               </span>
             )}
           </div>
         )}
-      <div className="flex justify-end gap-2">
+      <DialogFooter>
         {!owner && (
-          <button
-            className={danger}
-            disabled={leave.isPending}
+          <Button
+            variant="destructive"
+            pending={leave.isPending}
             onClick={() => leave.mutate()}
           >
             Leave share
-          </button>
+          </Button>
         )}
-        <button className={secondary} onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Done
-        </button>
-      </div>
+        </Button>
+      </DialogFooter>
     </Modal>
   )
 }

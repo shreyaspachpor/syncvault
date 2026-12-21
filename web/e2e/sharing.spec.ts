@@ -172,10 +172,11 @@ test('settings shows storage used and savings', async ({ page }) => {
   await upload(page, 'one.txt', body)
   await upload(page, 'two.txt', body)
   await page.getByRole('link', { name: 'Settings' }).click()
+  const storage = page.getByRole('region', { name: 'Storage' })
   await expect(
-    page.getByRole('progressbar', { name: 'Storage used' }),
+    storage.getByRole('progressbar', { name: 'Storage used' }),
   ).toBeVisible()
-  await expect(page.getByText(/ of .* used/)).toBeVisible()
+  await expect(storage.getByText(/ of .* used/)).toBeVisible()
   // Two identical files: the second is stored once, so dedup saved something.
   const saved = page
     .getByText('Saved by skipping duplicates')
@@ -185,6 +186,25 @@ test('settings shows storage used and savings', async ({ page }) => {
   await page.getByLabel('Display name').fill('Renamed User')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved as Renamed User')).toBeVisible()
+})
+
+test('the chosen theme beats the device setting and survives a reload', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await signUpWithPassword(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const background = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const light = await background()
+  await page.getByLabel('Dark', { exact: true }).check()
+  const dark = await background()
+  expect(dark).not.toBe(light)
+  await page.reload()
+  await expect(page.getByLabel('Dark', { exact: true })).toBeChecked()
+  expect(await background()).toBe(dark)
+  await page.getByLabel('Automatic', { exact: true }).check()
+  expect(await background()).toBe(light)
 })
 
 test('delete account signs out and the account is gone', async ({ page }) => {

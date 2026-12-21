@@ -443,6 +443,15 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 
 **Tests:** `TestSharedFolderOnDesktop` now renames in two steps, which fails every time without the first fix, and deletes a share locally, which failed on Windows without the second.
 
+## Web theme, shadcn buttons, ARM images (2026-12-21)
+
+- Colors: "graphite and teal" (user's choice), set once in `web/src/index.css` by redefining Tailwind's gray and blue. Public link pages use the same colors. Text pairs checked at 4.5:1 or better.
+- Settings has Automatic, Light and Dark. The choice is kept per browser (`localStorage`), and Automatic follows the device.
+- Buttons use shadcn/ui's Button (`web/src/components/button.tsx`, asked for by the user). New dependencies: `class-variance-authority`, `clsx`, `tailwind-merge`. The registry's current file imports a package named `cn`, which was not installed; `asChild` (radix-ui) was left out because nothing needs it. Text links stay as they were.
+- Uploads wait until a shared folder has loaded; before, one started too early went to the wrong parent and failed.
+- Production images cross-compile for ARM (`docker buildx build --platform linux/arm64`).
+- Known gap: the web app has no manifest or service worker, so it is not an installable PWA, although the README and the spec say so.
+
 ## Live demo and limits for strangers (2026-12-21)
 
 - The demo runs on one AWS t4g.small at https://vaultzen.duckdns.org. Production images cross-compile for ARM.
@@ -452,3 +461,10 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - The nightly simulator runs had never started, because of GitHub's billing block; they start now that the repository is public. The first real one found a lost edit (seed 61585), fixed separately.
 - Uploads wait until a shared folder has loaded; before, one started too early went to the wrong parent and failed.
 - Known gaps: no off-site backups, file contents are not backed up, and unfinished uploads count against no quota until garbage collection removes them after 48 hours.
+
+## Redesign (2026-12-21)
+
+- Every page was redesigned on the graphite and teal colors: a sidebar on desktop, a tab bar on phones, a real file table, a floating selection bar, icons per file type (`lucide-react`) and a self-hosted font (Hanken Grotesk, OFL).
+- Button motion is adapted from freefrontend.com's CSS button library (the user's pick): a rising fill, a slanted wipe for deleting, joined groups, a drawn tick. It stops under reduced motion.
+- Sign-in, sign-up and link-device use GlassCard from bilalgursen/liquid-glass (MIT, copied verbatim to `web/src/components/liquid-glass`, loaded only there). Without WebGL2 or with reduced motion the card is plain. Phones get still glass: redrawing every frame ran at 15 fps with the processor fully busy.
+- The glass is only for computers that can draw it: without a graphics card (including software WebGL), with two cores or fewer, or below 40 frames a second in its first moments, the page keeps the plain card and a still picture. Found by the browser tests: in software the glass held the page at 1 fps and the email field took 9 s to respond; now 0.16 s.

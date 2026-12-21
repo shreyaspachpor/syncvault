@@ -337,15 +337,26 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{{.Title}} · SyncVault</title>
 <style>
-body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#f6f7f9;color:#1c1e21}
-main{max-width:40rem;margin:3rem auto;padding:1.5rem;background:#fff;border:1px solid #e3e5e8;border-radius:.75rem}
-h1{font-size:1.25rem;margin:0 0 1rem;word-break:break-word}p.brand{color:#6b7280;font-size:.85rem;margin:0 0 1.5rem}
-a{color:#2563eb}.btn{display:inline-block;padding:.6rem 1.1rem;border-radius:.5rem;background:#2563eb;color:#fff;text-decoration:none;border:0;font:inherit;cursor:pointer}
-ul{list-style:none;padding:0;margin:0}li{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0;border-top:1px solid #eef0f2}
-.meta{color:#6b7280;font-size:.85rem;white-space:nowrap}input{font:inherit;padding:.55rem;border:1px solid #cfd3d8;border-radius:.5rem;width:100%;box-sizing:border-box;margin:.5rem 0 1rem}
-.err{color:#b91c1c}
+/* Graphite and teal, as in web/src/index.css; follows the device. */
+:root{color-scheme:light dark;--fg:light-dark(#232626,#f0f1f1);--muted:light-dark(#686c6c,#979c9c);--line:light-dark(#e5e6e6,#303333);--teal:#3c6e71}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.5;margin:0;background:light-dark(#f8f9f9,#191b1b);color:var(--fg)}
+main{max-width:40rem;margin:clamp(1rem,8vh,4rem) auto;padding:1.5rem 1.75rem 1.75rem;background:light-dark(#fff,#232626);border:1px solid var(--line);border-radius:.75rem}
+.brand{display:flex;align-items:center;gap:.6rem;margin:0 0 1.5rem;font-weight:600;font-size:1rem}.brand svg{width:1.6rem;height:1.6rem}
+h1{font-size:1.5rem;line-height:1.3;font-weight:600;letter-spacing:-.01em;margin:0 0 1rem;word-break:break-word}
+a{color:light-dark(#284b63,#8cc0c2)}a:focus-visible,.btn:focus-visible,input:focus-visible{outline:2px solid light-dark(#3c6e71,#8cc0c2);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1.25rem;border-radius:.5rem;background:var(--teal);color:#fff;font:inherit;font-weight:500;text-decoration:none;border:0;cursor:pointer}.btn:hover{background:#284b63}
+ul{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:.5rem}li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem}li+li{border-top:1px solid var(--line)}
+li a{display:flex;align-items:center;gap:.6rem;min-width:0;overflow-wrap:anywhere;text-decoration:none}li a:hover{text-decoration:underline}li svg{flex:none;width:1.25rem;height:1.25rem;color:var(--teal)}
+.meta{color:var(--muted);font-size:.8125rem;white-space:nowrap;font-variant-numeric:tabular-nums}p.meta{white-space:normal;margin:0 0 1.25rem}
+.back{display:inline-block;margin:0 0 1rem;font-size:.875rem}
+label{font-weight:500;font-size:.875rem}
+input{font:inherit;font-size:1rem;height:2.75rem;padding:0 .75rem;border:1px solid light-dark(#d9d9d9,#474a4b);border-radius:.5rem;width:100%;background:light-dark(#fff,#191b1b);color:inherit;margin:.375rem 0 1rem}
+.err{color:light-dark(#b3403a,#e58f89);margin:-.5rem 0 1rem}
+@media(max-width:30rem){main{margin:0;border-radius:0;border-width:1px 0;min-height:100vh}li{flex-direction:column;align-items:flex-start;gap:.25rem}}
 </style></head><body><main>
-<p class="brand">Shared with SyncVault</p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol><symbol id="f" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol></svg>
+<p class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="11" fill="#3c6e71"/><path d="M11 17a3 3 0 0 1 3-3h7l4 4h9a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/><circle cx="24" cy="26" r="3" fill="#284b63"/><path d="M22.8 27h2.4l.8 5h-4z" fill="#284b63"/></svg>SyncVault</p>
 {{if .Locked}}
 <h1>This link is password protected</h1>
 <form method="post" action="/s/{{.Token}}/unlock">
@@ -355,10 +366,10 @@ ul{list-style:none;padding:0;margin:0}li{display:flex;justify-content:space-betw
 <button class="btn" type="submit">Open</button>
 </form>
 {{else if .File.IsDir}}
-<h1>📁 {{.File.Name}}</h1>
-{{if .Up}}<p><a href="{{.Up}}">← Back</a></p>{{end}}
+<h1>{{.File.Name}}</h1>
+{{if .Up}}<a class="back" href="{{.Up}}">← Back</a>{{end}}
 {{if .Entries}}<ul>
-{{range .Entries}}<li>{{if .IsDir}}<a href="/s/{{$.Token}}?f={{.ID}}">📁 {{.Name}}</a><span class="meta">{{.Modified}}</span>{{else}}<a href="/s/{{$.Token}}?f={{.ID}}&amp;dl=1" download>{{.Name}}</a><span class="meta">{{.Size}} · {{.Modified}}</span>{{end}}</li>
+{{range .Entries}}<li>{{if .IsDir}}<a href="/s/{{$.Token}}?f={{.ID}}"><svg aria-hidden="true"><use href="#d"/></svg>{{.Name}}</a><span class="meta">{{.Modified}}</span>{{else}}<a href="/s/{{$.Token}}?f={{.ID}}&amp;dl=1" download><svg aria-hidden="true"><use href="#f"/></svg>{{.Name}}</a><span class="meta">{{.Size}} · {{.Modified}}</span>{{end}}</li>
 {{end}}</ul>{{else}}<p>This folder is empty.</p>{{end}}
 {{else}}
 <h1>{{.File.Name}}</h1>

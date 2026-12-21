@@ -10,7 +10,8 @@ import {
   passkeysSupported,
   signedIn,
 } from '../api'
-import { AuthCard, ErrorText, Field, link, primary, secondary } from '../ui'
+import { Button } from '../components/button'
+import { AuthCard, ErrorText, Field, link } from '../ui'
 
 const loginErrors = {
   [Code.Unauthenticated]: 'Invalid email or password.',
@@ -56,9 +57,9 @@ export default function Login() {
     <AuthCard title="Sign in">
       {passkeysSupported && (
         <>
-          <button
+          <Button
             type="button"
-            className={primary}
+            className="w-full"
             disabled={busy}
             onClick={() => {
               pw.reset()
@@ -68,8 +69,8 @@ export default function Login() {
             {passkey.isPending
               ? 'Waiting for passkey…'
               : 'Sign in with a passkey'}
-          </button>
-          <p className="text-center text-xs text-gray-500">
+          </Button>
+          <p className="flex items-center gap-3 text-[13px] text-gray-600 dark:text-gray-300 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200 dark:before:bg-gray-800 dark:after:bg-gray-800">
             or use your password
           </p>
         </>
@@ -92,15 +93,16 @@ export default function Login() {
           onChange={(e) => setPassword(e.target.value)}
         />
         <ErrorText>{error}</ErrorText>
-        <button
+        <Button
           type="submit"
-          className={passkeysSupported ? secondary : primary}
+          variant={passkeysSupported ? 'outline' : 'default'}
           disabled={busy}
+          pending={pw.isPending}
         >
-          {pw.isPending ? 'Signing in…' : 'Sign in'}
-        </button>
+          Sign in
+        </Button>
       </form>
-      <p className="text-sm">
+      <p className="text-sm text-gray-600 dark:text-gray-300">
         New here?{' '}
         <Link to="/signup" className={link}>
           Create an account
