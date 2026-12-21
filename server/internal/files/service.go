@@ -330,7 +330,7 @@ func (s *Service) Move(ctx context.Context, req *connect.Request[v1.MoveRequest]
 						return err
 					}
 					if inside {
-						return invalid("a folder cannot be moved into itself")
+						return MoveCycle()
 					}
 				}
 				err := q.MoveFile(ctx, db.MoveFileParams{ID: f.ID, ParentID: parent, Name: name})

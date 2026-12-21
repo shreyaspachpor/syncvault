@@ -92,14 +92,14 @@ type device struct {
 	sealed  [][]byte        // the vault key of each epoch (index epoch-1), sealed to kp.Public: what the server would hold for this member
 }
 
-// Run simulates one seed. Call it inside synctest.Test.
-func Run(ctx context.Context, seed uint64) (Result, error) {
+// newWorld builds a world of n devices (n == 0: 3 to 5, from the seed), all online and empty. close releases it.
+func newWorld(ctx context.Context, seed uint64, n int) (w *world, closeWorld func(), err error) {
 	h := sha256.New()
 	var tw io.Writer = h
 	if Debug != nil {
 		tw = io.MultiWriter(h, Debug)
 	}
-	w := &world{seed: seed, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), //nolint:gosec // seeded on purpose: runs must replay
+	w = &world{seed: seed, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)), //nolint:gosec // seeded on purpose: runs must replay
 		trace: tw, traceH: h,
 		faults: map[string]int{}, pending: map[string]int{}, ctx: ctx}
 	w.srv = memserver.New(time.Now)
@@ -110,34 +110,50 @@ func Run(ctx context.Context, seed uint64) (Result, error) {
 		w.keys = []crypto.Key{vk}
 		w.srv.SetVault(vk)
 	}
-	n := 3 + w.rng.IntN(3)
+	if n == 0 {
+		n = 3 + w.rng.IntN(3)
+	}
+	var dbs []*localdb.DB
+	closeWorld = func() {
+		for _, db := range dbs {
+			_ = db.Close()
+		}
+	}
 	for i := range n {
 		d := &device{w: w, name: fmt.Sprintf("dev%d", i), skew: time.Duration(w.rng.IntN(600)-300) * time.Second,
 			mine: map[string]bool{}}
 		d.fs = &diskFS{MemFS: syncengine.NewMemFS(d.now)}
 		if w.keys != nil {
 			// The owner seals the vault key to each device's public key, as sharing a vault does.
-			var err error
 			if d.kp, err = crypto.GenerateKeyPairFrom(rngReader{w.krng}); err != nil {
-				return Result{}, err
+				return nil, closeWorld, err
 			}
 			if err = d.seal(w.keys[0]); err != nil {
-				return Result{}, err
+				return nil, closeWorld, err
 			}
 		}
 		db, err := localdb.Open(":memory:")
 		if err != nil {
-			return Result{}, err
+			return nil, closeWorld, err
 		}
-		defer func() { _ = db.Close() }()
+		dbs = append(dbs, db)
 		d.db = db
 		d.api = &faulty{API: w.srv.API(d.name), d: d, tries: map[string]int{}}
 		if err := d.boot(); err != nil {
-			return Result{}, err
+			return nil, closeWorld, err
 		}
 		w.devs = append(w.devs, d)
 	}
+	return w, closeWorld, nil
+}
 
+// Run simulates one seed. Call it inside synctest.Test.
+func Run(ctx context.Context, seed uint64) (Result, error) {
+	w, closeWorld, err := newWorld(ctx, seed, 0)
+	defer closeWorld()
+	if err != nil {
+		return Result{}, err
+	}
 	ops := opsMin + w.rng.IntN(opsMax-opsMin)
 	for range ops {
 		w.op()
@@ -315,11 +331,14 @@ func (w *world) op() {
 		d.write(w.randPath())
 	case r < 52:
 		d.rename(w.existing(d), w.randPath())
-	case r < 58:
+	case r < 55:
 		d.rename(w.existingDir(d), w.pick(dirs[1:])+"-moved")
-	case r < 70:
+	case r < 61: // a folder into another folder: the case that can make cycles
+		from := w.existingDir(d)
+		d.rename(from, path.Join(w.existingDir(d), path.Base(from)))
+	case r < 72:
 		d.remove(w.existing(d))
-	case r < 74:
+	case r < 76:
 		d.remove(w.existingDir(d))
 	case r < 82:
 		d.offline = !d.offline
@@ -560,9 +579,27 @@ func (w *world) quiesce() error {
 	for _, d := range w.devs {
 		d.api.calm = true
 	}
-	time.Sleep(syncengine.MerkleInterval + time.Second) // every device rescans its disk and runs a Merkle resync
-	// Quiet means three rounds, a minute apart (past retry backoffs, held-back deletes and the 60 s poll),
-	// in which nothing changed on the server or any disk and no step failed.
+	// The 6-hourly Merkle resync is the safety net for any bug in incremental sync: run it until a whole cycle
+	// changes nothing (at most 4 cycles).
+	prev := ""
+	for range 4 {
+		time.Sleep(syncengine.MerkleInterval + time.Second) // every device rescans its disk and runs a Merkle resync
+		if err := w.untilQuiet(); err != nil {
+			return err
+		}
+		snap := w.snapshot()
+		if snap == prev {
+			return nil
+		}
+		prev = snap
+	}
+	return errors.New("the Merkle resync keeps finding changes")
+}
+
+// untilQuiet steps every device until nothing changes. Quiet means
+// three rounds, a minute apart (past retry backoffs, held-back deletes and the 60 s poll), in which nothing
+// changed on the server or any disk and no step failed.
+func (w *world) untilQuiet() error {
 	last, idle := "", 0
 	for range 400 {
 		failed := false
@@ -614,6 +651,16 @@ func (w *world) snapshot() string {
 
 // check verifies the invariants.
 func (w *world) check() error {
+	// S4: the server's tree has no cycle, orphan or deleted parent, and every device's synced state forms a tree
+	// that matches its disk (a state entry whose folder is missing would be an orphan).
+	if err := w.srv.CheckTree(); err != nil {
+		return fmt.Errorf("server tree: %w", err)
+	}
+	for _, d := range w.devs {
+		if err := d.checkState(); err != nil {
+			return fmt.Errorf("%s state: %w", d.name, err)
+		}
+	}
 	srv := w.srv.Tree()
 	for _, d := range w.devs {
 		local := d.tree()
@@ -806,4 +853,33 @@ func (d *diskFS) Create(n string) (syncengine.File, error) {
 		return nil, &fs.PathError{Op: "create", Path: n, Err: syscall.ENOSPC}
 	}
 	return d.MemFS.Create(n)
+}
+
+// checkState verifies the engine's synced-state table: every entry's folder is a synced folder, the entry
+// exists on disk, and no file id appears twice, so the device's tree has no orphan and no duplicate.
+func (d *device) checkState() error {
+	all, err := d.db.All()
+	if err != nil {
+		return err
+	}
+	dirs, ids := map[string]bool{"": true}, map[string]string{}
+	for _, x := range all {
+		if x.IsDir {
+			dirs[x.Path] = true
+		}
+		if other, dup := ids[x.FileID]; dup {
+			return fmt.Errorf("file id %s is at both %s and %s", x.FileID, other, x.Path)
+		}
+		ids[x.FileID] = x.Path
+	}
+	local := d.tree()
+	for _, x := range all {
+		if p := strings.TrimPrefix(path.Dir(x.Path), "."); !dirs[strings.TrimPrefix(p, "/")] {
+			return fmt.Errorf("%s has no synced folder %q (orphan)", x.Path, p)
+		}
+		if _, ok := local[x.Path]; !ok {
+			return fmt.Errorf("%s is synced but missing on disk", x.Path)
+		}
+	}
+	return nil
 }

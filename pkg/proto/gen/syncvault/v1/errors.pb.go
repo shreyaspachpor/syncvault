@@ -26,30 +26,32 @@ type ErrorReason int32
 
 const (
 	ErrorReason_ERROR_REASON_UNSPECIFIED       ErrorReason = 0
-	ErrorReason_ERROR_REASON_VERSION_CONFLICT  ErrorReason = 1 // failed_precondition
-	ErrorReason_ERROR_REASON_QUOTA_EXCEEDED    ErrorReason = 2 // resource_exhausted
-	ErrorReason_ERROR_REASON_RATE_LIMITED      ErrorReason = 3 // resource_exhausted
-	ErrorReason_ERROR_REASON_CURSOR_EXPIRED    ErrorReason = 4 // out_of_range
-	ErrorReason_ERROR_REASON_NAME_INVALID      ErrorReason = 5 // invalid_argument
-	ErrorReason_ERROR_REASON_NAME_TAKEN        ErrorReason = 6 // already_exists
-	ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP   ErrorReason = 7 // failed_precondition: an invitee has no encryption keys yet
-	ErrorReason_ERROR_REASON_STALE_KEY_EPOCH   ErrorReason = 8 // failed_precondition: the vault key was rotated; fetch the new key and retry (ADR 0012)
-	ErrorReason_ERROR_REASON_ROTATION_REQUIRED ErrorReason = 9 // failed_precondition: a member left the vault; rotate its key before uploading (ADR 0012)
+	ErrorReason_ERROR_REASON_VERSION_CONFLICT  ErrorReason = 1  // failed_precondition
+	ErrorReason_ERROR_REASON_QUOTA_EXCEEDED    ErrorReason = 2  // resource_exhausted
+	ErrorReason_ERROR_REASON_RATE_LIMITED      ErrorReason = 3  // resource_exhausted
+	ErrorReason_ERROR_REASON_CURSOR_EXPIRED    ErrorReason = 4  // out_of_range
+	ErrorReason_ERROR_REASON_NAME_INVALID      ErrorReason = 5  // invalid_argument
+	ErrorReason_ERROR_REASON_NAME_TAKEN        ErrorReason = 6  // already_exists
+	ErrorReason_ERROR_REASON_KEYS_NOT_SET_UP   ErrorReason = 7  // failed_precondition: an invitee has no encryption keys yet
+	ErrorReason_ERROR_REASON_STALE_KEY_EPOCH   ErrorReason = 8  // failed_precondition: the vault key was rotated; fetch the new key and retry (ADR 0012)
+	ErrorReason_ERROR_REASON_ROTATION_REQUIRED ErrorReason = 9  // failed_precondition: a member left the vault; rotate its key before uploading (ADR 0012)
+	ErrorReason_ERROR_REASON_MOVE_CYCLE        ErrorReason = 10 // failed_precondition: the move would put a folder inside itself, so it is dropped
 )
 
 // Enum value maps for ErrorReason.
 var (
 	ErrorReason_name = map[int32]string{
-		0: "ERROR_REASON_UNSPECIFIED",
-		1: "ERROR_REASON_VERSION_CONFLICT",
-		2: "ERROR_REASON_QUOTA_EXCEEDED",
-		3: "ERROR_REASON_RATE_LIMITED",
-		4: "ERROR_REASON_CURSOR_EXPIRED",
-		5: "ERROR_REASON_NAME_INVALID",
-		6: "ERROR_REASON_NAME_TAKEN",
-		7: "ERROR_REASON_KEYS_NOT_SET_UP",
-		8: "ERROR_REASON_STALE_KEY_EPOCH",
-		9: "ERROR_REASON_ROTATION_REQUIRED",
+		0:  "ERROR_REASON_UNSPECIFIED",
+		1:  "ERROR_REASON_VERSION_CONFLICT",
+		2:  "ERROR_REASON_QUOTA_EXCEEDED",
+		3:  "ERROR_REASON_RATE_LIMITED",
+		4:  "ERROR_REASON_CURSOR_EXPIRED",
+		5:  "ERROR_REASON_NAME_INVALID",
+		6:  "ERROR_REASON_NAME_TAKEN",
+		7:  "ERROR_REASON_KEYS_NOT_SET_UP",
+		8:  "ERROR_REASON_STALE_KEY_EPOCH",
+		9:  "ERROR_REASON_ROTATION_REQUIRED",
+		10: "ERROR_REASON_MOVE_CYCLE",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED":       0,
@@ -62,6 +64,7 @@ var (
 		"ERROR_REASON_KEYS_NOT_SET_UP":   7,
 		"ERROR_REASON_STALE_KEY_EPOCH":   8,
 		"ERROR_REASON_ROTATION_REQUIRED": 9,
+		"ERROR_REASON_MOVE_CYCLE":        10,
 	}
 )
 
@@ -143,7 +146,7 @@ const file_syncvault_v1_errors_proto_rawDesc = "" +
 	"\n" +
 	"\x19syncvault/v1/errors.proto\x12\fsyncvault.v1\"@\n" +
 	"\vErrorDetail\x121\n" +
-	"\x06reason\x18\x01 \x01(\x0e2\x19.syncvault.v1.ErrorReasonR\x06reason*\xd3\x02\n" +
+	"\x06reason\x18\x01 \x01(\x0e2\x19.syncvault.v1.ErrorReasonR\x06reason*\xf0\x02\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dERROR_REASON_VERSION_CONFLICT\x10\x01\x12\x1f\n" +
@@ -154,7 +157,9 @@ const file_syncvault_v1_errors_proto_rawDesc = "" +
 	"\x17ERROR_REASON_NAME_TAKEN\x10\x06\x12 \n" +
 	"\x1cERROR_REASON_KEYS_NOT_SET_UP\x10\a\x12 \n" +
 	"\x1cERROR_REASON_STALE_KEY_EPOCH\x10\b\x12\"\n" +
-	"\x1eERROR_REASON_ROTATION_REQUIRED\x10\tB\xbc\x01\n" +
+	"\x1eERROR_REASON_ROTATION_REQUIRED\x10\t\x12\x1b\n" +
+	"\x17ERROR_REASON_MOVE_CYCLE\x10\n" +
+	"B\xbc\x01\n" +
 	"\x10com.syncvault.v1B\vErrorsProtoP\x01ZJgithub.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1;syncvaultv1\xa2\x02\x03SXX\xaa\x02\fSyncvault.V1\xca\x02\fSyncvault\\V1\xe2\x02\x18Syncvault\\V1\\GPBMetadata\xea\x02\rSyncvault::V1b\x06proto3"
 
 var (

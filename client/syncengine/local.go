@@ -116,6 +116,16 @@ func (e *Engine) handleLocal(ctx context.Context, p string) error {
 	if known && !exists && e.holdDelete(p) {
 		return nil // maybe the first half of a move; decided when the create shows up or the window ends
 	}
+	if np, ok := e.moving[ent.FileID]; ok && known && !exists { // a Move of this item failed on the network
+		delete(e.moving, ent.FileID)
+		if _, err := e.fs.Stat(e.abs(np)); err == nil { // and its new path is still there: try the Move again first
+			e.mu.Lock()
+			e.pendingDel[p] = e.clock.Now().Add(MoveWindow)
+			e.mu.Unlock()
+			e.NotifyLocal(np)
+			return nil
+		}
+	}
 	if known && (!exists || ent.IsDir != isDir) { // deleted, or replaced by the other type
 		if _, err := e.fs.Stat(e.cfg.Root); err != nil { // an unplugged drive is not a delete of everything
 			return errRootGone
@@ -594,12 +604,17 @@ func (e *Engine) moveTo(ctx context.Context, from localdb.Entry, p string) (bool
 		return false, err
 	}
 	if _, err := e.api.Move(ctx, from.FileID, parentID, path.Base(p)); err != nil {
+		if isMoveCycle(err) {
+			return false, e.undoMove(from, p)
+		}
 		switch connect.CodeOf(err) {
 		case connect.CodeNotFound, connect.CodeAlreadyExists, connect.CodeInvalidArgument:
 			return false, nil // gone or blocked on the server: sync the new path as new, the old as deleted
 		}
+		e.moving[from.FileID] = p // retried before the old path is deleted, or the folder would be deleted and re-created
 		return false, err
 	}
+	delete(e.moving, from.FileID)
 	if err := e.db.MoveTree(from.Path, p); err != nil {
 		return false, err
 	}
@@ -627,14 +642,27 @@ func (e *Engine) moveFile(ctx context.Context, p string, st fs.FileInfo, hash st
 // moveFolder turns a new folder holding every child of a synced folder missing from disk into a Move. Everything
 // under it is then queued, so edits and deletes made along with the move still sync.
 func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
+	c, ok, err := e.moveSource(p)
+	if !ok || err != nil {
+		return false, err
+	}
+	if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
+		return false, err
+	}
+	e.enqueueTree(p)
+	return true, nil
+}
+
+// moveSource finds the synced folder, missing from disk, that the new folder p holds every child of.
+func (e *Engine) moveSource(p string) (localdb.Entry, bool, error) {
 	cands, err := e.missing(true, "")
 	if err != nil {
-		return false, err
+		return localdb.Entry{}, false, err
 	}
 	for _, c := range cands {
 		kids, err := e.db.Children(c.Path)
 		if err != nil {
-			return false, err
+			return localdb.Entry{}, false, err
 		}
 		if len(kids) == 0 && path.Base(c.Path) != path.Base(p) {
 			continue // an empty folder matches only by name
@@ -646,16 +674,11 @@ func (e *Engine) moveFolder(ctx context.Context, p string) (bool, error) {
 				break
 			}
 		}
-		if !all {
-			continue
+		if all {
+			return c, true, nil
 		}
-		if ok, err := e.moveTo(ctx, c, p); !ok || err != nil {
-			return false, err
-		}
-		e.enqueueTree(p)
-		return true, nil
 	}
-	return false, nil
+	return localdb.Entry{}, false, nil
 }
 
 // errMovedAside ends handling of a path that was renamed locally; the new path is queued instead.
@@ -703,4 +726,45 @@ func (e *Engine) placedAt(f *v1.FileInfo, p string) bool {
 	}
 	ent, ok, err := e.db.Get(parent(p))
 	return err == nil && ok && ent.FileID == f.GetParentId()
+}
+
+// errMoveUndone ends handling of a path whose folder move the server dropped and the engine put back.
+var errMoveUndone = errors.New("folder move undone")
+
+// isMoveCycle reports whether the server dropped a Move because it would put a folder inside itself (ADR 0013).
+func isMoveCycle(err error) bool {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return false
+	}
+	for _, d := range ce.Details() {
+		if v, err := d.Value(); err == nil {
+			if ed, ok := v.(*v1.ErrorDetail); ok && ed.GetReason() == v1.ErrorReason_ERROR_REASON_MOVE_CYCLE {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// undoMove puts the folder that the user moved to p back at the synced path from.Path, as the server's total
+// order dropped the move (another device's move came first and would have made a cycle). Edits inside travel
+// with the folder and are queued again; the pull then applies wherever the server says the folder is. The
+// folder is never re-created, so no file is lost or uploaded twice.
+func (e *Engine) undoMove(from localdb.Entry, p string) error {
+	if _, err := e.fs.Stat(e.abs(parent(from.Path))); parent(from.Path) != "" && err != nil {
+		return fmt.Errorf("cannot undo the move of %s: its old folder is missing: %w", from.Path, err)
+	}
+	if err := e.fs.Rename(e.abs(p), e.abs(from.Path)); err != nil {
+		return err
+	}
+	e.log.Debug("move dropped: it would make a cycle", "from", from.Path, "to", p)
+	e.mu.Lock()
+	delete(e.pendingDel, from.Path)
+	e.remoteDirty = true // the move that won is in the change log; the next pull applies it
+	e.mu.Unlock()
+	e.noteRecent(from.Path, "move")
+	e.NotifyLocal(from.Path)
+	e.enqueueTree(from.Path)
+	return errMoveUndone
 }

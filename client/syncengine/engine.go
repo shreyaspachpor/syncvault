@@ -147,6 +147,8 @@ type Engine struct {
 	ign        *ignore.Matcher
 	selfWrites map[string]stamp // files the engine wrote, so their watcher echo is not uploaded back
 	attempts   map[string]int
+	stale      map[string]int    // NOT_FOUND failures per path that did not count as attempts
+	moving     map[string]string // file id -> new path, for a Move that failed on the network and is not settled
 
 	mu           sync.Mutex // guards everything below
 	queue        []string
@@ -166,6 +168,7 @@ type Engine struct {
 	onLocal      func(rel string)     // set by the Syncer before Run: also told of every settled path
 	pendingDel   map[string]time.Time // locally deleted paths held back for MoveWindow, by deadline
 	placing      map[string]bool      // file ids moveLocal is settling (Step goroutine only)
+	localStreak  int                  // local steps taken while a pull waited (Step goroutine only)
 	nextScan     time.Time
 	nextMerkle   time.Time
 	nextPoll     time.Time
@@ -196,7 +199,7 @@ func New(cfg Config, deps Deps) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, fs: deps.FS, clock: deps.Clock, api: deps.API, db: deps.Store, log: deps.Logger,
 		signal: make(chan struct{}, 1), events: make(chan Event, 64),
-		selfWrites: map[string]stamp{}, attempts: map[string]int{}, pendingDel: map[string]time.Time{}, announced: map[string]int64{}, placing: map[string]bool{}, queued: map[string]bool{},
+		selfWrites: map[string]stamp{}, attempts: map[string]int{}, stale: map[string]int{}, pendingDel: map[string]time.Time{}, announced: map[string]int64{}, placing: map[string]bool{}, moving: map[string]string{}, queued: map[string]bool{},
 		needScan: true, needResync: true, remoteDirty: true,
 	}
 	if e.fs == nil {
@@ -565,7 +568,17 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 	if scan {
 		return true, "scan", e.scan()
 	}
+	// Local first: queued local changes (a folder move made offline, say) reach the server before the pull applies
+	// other devices' changes, so the server's order decides conflicts and a rejected move is undone before the
+	// pull places anything inside the displaced folder. localStreak keeps a busy folder from starving the pull.
+	if (resync || dirty) && e.localFirst() {
+		e.mu.Lock()
+		e.remoteDirty = e.remoteDirty || dirty
+		e.mu.Unlock()
+		resync, dirty = false, false
+	}
 	if resync || dirty {
+		e.localStreak = 0
 		err := e.syncRemote(ctx, resync)
 		if err != nil {
 			e.mu.Lock()
@@ -593,7 +606,16 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 	e.queue = e.queue[1:]
 	delete(e.queued, p)
 	e.mu.Unlock()
-	if err := e.handleLocal(ctx, p); err != nil && !errors.Is(err, errMovedAside) {
+	if err := e.handleLocal(ctx, p); err != nil && !errors.Is(err, errMovedAside) && !errors.Is(err, errMoveUndone) {
+		if connect.CodeOf(err) == connect.CodeNotFound { // a folder we know was deleted elsewhere: pull before retrying
+			e.mu.Lock()
+			e.remoteDirty = true
+			e.mu.Unlock()
+			e.localStreak = maxLocalStreak
+			if e.stale[p]++; e.stale[p] <= maxAttempts { // the pull fixes this: it is not a failed attempt
+				e.attempts[p]--
+			}
+		}
 		e.attempts[p]++
 		if e.attempts[p] < maxAttempts {
 			e.mu.Lock()
@@ -606,6 +628,7 @@ func (e *Engine) work(ctx context.Context) (bool, string, error) {
 		return true, "local", err
 	}
 	delete(e.attempts, p)
+	delete(e.stale, p)
 	return true, "local", nil
 }
 
@@ -653,3 +676,33 @@ func join(dir, name string) string {
 }
 
 func isNotExist(err error) bool { return errors.Is(err, os.ErrNotExist) }
+
+// maxLocalStreak is how many queued local paths run ahead of a waiting pull before the pull goes first.
+const maxLocalStreak = 200
+
+// localFirst reports whether a pull should wait for a possible local folder move: a queued path that is a new folder
+// holding every child of a synced folder that is gone from disk (a folder merely missing is not enough: it may be a
+// delete, and the pull must come first). Such
+// a Move must reach the server before the pull applies other devices' moves, so the server's order decides
+// conflicts and a rejected move is undone before the pull places anything in the displaced folder. Plain file
+// work never delays a pull, and a pull waits for at most maxLocalStreak steps.
+func (e *Engine) localFirst() bool {
+	if e.localStreak >= maxLocalStreak {
+		return false
+	}
+	e.mu.Lock()
+	paths := slices.Clone(e.queue)
+	e.mu.Unlock()
+	for _, p := range paths {
+		_, known, err := e.db.Get(p)
+		st, serr := e.fs.Stat(e.abs(p))
+		if err != nil || known || serr != nil || !st.IsDir() {
+			continue
+		}
+		if _, ok, err := e.moveSource(p); err == nil && ok {
+			e.localStreak++
+			return true
+		}
+	}
+	return false
+}
