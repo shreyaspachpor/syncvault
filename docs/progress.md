@@ -469,3 +469,12 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Sign-in, sign-up and link-device use GlassCard from bilalgursen/liquid-glass (MIT, copied verbatim to `web/src/components/liquid-glass`, loaded only there). Without WebGL2 or with reduced motion the card is plain. Phones get still glass: redrawing every frame ran at 15 fps with the processor fully busy.
 - The glass is only for computers that can draw it: without a graphics card (including software WebGL), with two cores or fewer, or below 40 frames a second in its first moments, the page keeps the plain card and a still picture. Found by the browser tests: in software the glass held the page at 1 fps and the email field took 9 s to respond; now 0.16 s.
 - The tab icon link carries `?v=2`: browsers that had saved Vite's default purple icon kept showing it after the teal one replaced it.
+
+## Colour tabs look, home page, folder sign-in (2026-12-22)
+
+- Second redesign, chosen by the user from drawn options. Flat colours only: pine and marigold, with one colour per file type on tiles shaped like a folded page. The colours are still set once in `web/src/index.css`, and public link pages use the same ones.
+- New public home page at `/home` with a small demo that runs in the browser: put a file in and it turns up on a drawn phone. Signed-out visitors to `/` see it; signing out still goes to `/login`.
+- Sign-in, sign-up and link-device are a folder whose tabs switch pages. This replaces the glass card, so `web/src/components/liquid-glass` and its two browser tests are gone. Switching tabs keeps the page to return to.
+- Upload progress and storage are drawn as blocks. Rows glide when the list changes, up to 100 entries. All motion stops under reduced motion.
+- New dependency: `motion` (MIT). New self-hosted heading font: Bricolage Grotesque (OFL).
+- Known gaps: not tried in Safari or with a screen reader.
