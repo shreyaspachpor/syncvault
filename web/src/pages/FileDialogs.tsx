@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { errorText, files, queryClient, reasonOf } from '../api'
 import { Button } from '../components/button'
 import { DialogFooter } from '../components/dialog-footer'
-import { FileIcon } from '../components/file-icon'
+import { FileTile } from '../components/file-icon'
 import { Skeleton } from '../components/skeleton'
 import { ErrorReason } from '../gen/syncvault/v1/errors_pb'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
@@ -136,15 +136,18 @@ export function MoveDialog({
   const path = q.data?.path ?? []
   const folders =
     q.data?.entries.filter((e) => e.isDir && !moving.has(e.id)) ?? []
+  // The crumb for the folder the items would land in.
+  const here = (id: string) =>
+    id === dest ? 'bg-marigold-soft text-gray-900! dark:text-gray-100!' : ''
   const crumb =
-    'rounded text-sm font-medium text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:text-gray-300 dark:hover:text-gray-100'
+    'rounded-md px-1.5 py-0.5 text-sm font-medium text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:text-gray-300 dark:hover:text-gray-100'
   return (
     <Modal open onClose={onClose} title={`Move ${itemsTitle(items)}`}>
       <nav
         aria-label="Destination folder"
         className="mb-2 flex flex-wrap items-center gap-1"
       >
-        <button className={crumb} onClick={() => setDest('')}>
+        <button className={`${crumb} ${here('')}`} onClick={() => setDest('')}>
           {rootName}
         </button>
         {path.map((p) => (
@@ -153,13 +156,16 @@ export function MoveDialog({
               aria-hidden="true"
               className="size-3.5 text-gray-500"
             />
-            <button className={crumb} onClick={() => setDest(p.id)}>
+            <button
+              className={`${crumb} ${here(p.id)}`}
+              onClick={() => setDest(p.id)}
+            >
               {p.name}
             </button>
           </span>
         ))}
       </nav>
-      <ul className="h-56 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800">
+      <ul className="h-56 divide-y divide-gray-200 overflow-auto border-y border-gray-200 dark:divide-gray-800 dark:border-gray-800">
         {q.isPending &&
           [0, 1, 2].map((i) => (
             <li key={i} className="px-3 py-3">
@@ -172,7 +178,7 @@ export function MoveDialog({
               className="flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               onClick={() => setDest(e.id)}
             >
-              <FileIcon name={e.name} isDir />
+              <FileTile name={e.name} isDir className="size-8 shrink-0" />
               <span className="truncate">{e.name}</span>
             </button>
           </li>

@@ -1,6 +1,6 @@
 import { Button } from '../components/button'
-import { FileIcon } from '../components/file-icon'
-import { Progress, SuccessTick } from '../components/feedback'
+import { FileTile } from '../components/file-icon'
+import { Blocks, Progress, SuccessTick } from '../components/feedback'
 import { fmtBytes } from '../format'
 import { cancelUpload, clearFinished, useUploads, type Job } from './uploads'
 
@@ -25,10 +25,7 @@ export default function UploadPanel() {
   const sent = jobs.reduce((n, j) => n + j.sent, 0)
   const running = jobs.filter(active).length
   return (
-    <section
-      aria-label="Uploads"
-      className="mb-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800"
-    >
+    <section aria-label="Uploads" className="mb-4 rounded-xl bg-mist p-4">
       <div className="mb-3 flex items-center gap-3 text-sm">
         <span className="font-medium">
           {running
@@ -39,10 +36,15 @@ export default function UploadPanel() {
           label="All uploads"
           value={size ? sent : 1}
           max={size || 1}
-          className="flex-1"
+          className="flex-1 bg-white dark:bg-gray-950"
         />
         {!running && (
-          <Button variant="ghost" size="sm" onClick={clearFinished}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="hover:bg-white dark:hover:bg-gray-700"
+            onClick={clearFinished}
+          >
             Clear
           </Button>
         )}
@@ -51,9 +53,9 @@ export default function UploadPanel() {
         {jobs.map((j) => (
           <li key={j.id} className="text-sm">
             <div className="mb-1.5 flex items-center gap-2.5">
-              <FileIcon name={j.name} />
+              <FileTile name={j.name} className="size-8 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{j.name}</span>
-              <span className="text-[13px] text-gray-500 tabular-nums">
+              <span className="text-[13px] text-gray-600 tabular-nums dark:text-gray-300">
                 {fmtBytes(j.size)}
               </span>
               <span
@@ -69,6 +71,7 @@ export default function UploadPanel() {
                 <Button
                   variant="ghost"
                   size="xs"
+                  className="hover:bg-white dark:hover:bg-gray-700"
                   aria-label={`Cancel upload of ${j.name}`}
                   onClick={() => cancelUpload(j.id)}
                 >
@@ -76,11 +79,11 @@ export default function UploadPanel() {
                 </Button>
               )}
             </div>
-            <Progress
+            <Blocks
               label={`Upload of ${j.name}`}
               value={j.size ? j.sent : j.status === 'done' ? 1 : 0}
               max={j.size || 1}
-              className="h-1"
+              className="text-primary dark:text-blue-300"
             />
             {j.error && (
               <p role="alert" className="mt-1 text-red-600 dark:text-red-400">
@@ -90,7 +93,7 @@ export default function UploadPanel() {
             {j.savedAs && (
               <p
                 role="status"
-                className="mt-1 text-amber-700 dark:text-amber-400"
+                className="mt-1 text-amber-800 dark:text-amber-400"
               >
                 A file with this name already exists, so it was saved as “
                 {j.savedAs}”.

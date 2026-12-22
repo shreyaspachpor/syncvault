@@ -90,6 +90,7 @@ export default function LinkDevice() {
       <div className="flex gap-2">
         <Button
           type="button"
+          size="lg"
           className="flex-1"
           pending={link.isPending || link.isSuccess}
           onClick={() => link.mutate(req)}
@@ -98,7 +99,8 @@ export default function LinkDevice() {
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant="line"
+          size="lg"
           className="flex-1"
           onClick={() => window.close()}
         >

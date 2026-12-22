@@ -1,5 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   Folder,
   KeyRound,
@@ -9,6 +15,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
+import { MotionConfig, motion } from 'motion/react'
 import {
   BrowserRouter,
   Navigate,
@@ -38,10 +45,12 @@ import Signup from './pages/Signup'
 import Trash from './pages/Trash'
 import { twMerge } from 'tailwind-merge'
 import { Button } from './components/button'
-import { Progress, SuccessTick } from './components/feedback'
+import { Blocks, SuccessTick } from './components/feedback'
 import { Wordmark } from './components/wordmark'
 import { fmtBytes } from './format'
 import { ErrorText } from './ui'
+
+const Home = lazy(() => import('./pages/Home'))
 
 function Loading() {
   return (
@@ -54,8 +63,13 @@ function Loading() {
 function RequireAuth() {
   const { status } = useSession()
   const location = useLocation()
+  // Signing out or being revoked goes to /login; only a fresh visitor sees the home page.
+  const [hadSession, setHadSession] = useState(false)
+  if (status === 'signedIn' && !hadSession) setHadSession(true)
   if (status === 'loading') return <Loading />
   if (status === 'signedIn') return <Outlet />
+  if (location.pathname === '/' && !hadSession)
+    return <Navigate to="/home" replace />
   // Come back here after signing in (e.g. /link-device opened by the desktop app).
   return <Navigate to="/login" replace state={{ from: location }} />
 }
@@ -100,14 +114,14 @@ function AddPasskeyPrompt() {
   return (
     <section
       aria-labelledby="passkey-prompt"
-      className="mb-6 flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 sm:flex-row sm:items-center dark:border-gray-800 dark:bg-gray-900"
+      className="mb-6 flex flex-col gap-3 rounded-xl border border-gray-200 p-4 sm:flex-row sm:items-center dark:border-gray-800"
     >
       <KeyRound
         aria-hidden="true"
-        className="hidden size-5 shrink-0 text-blue-600 sm:block dark:text-blue-400"
+        className="hidden size-5 shrink-0 text-primary sm:block dark:text-blue-300"
       />
       <div className="flex-1">
-        <h2 id="passkey-prompt" className="font-semibold">
+        <h2 id="passkey-prompt" className="font-display font-semibold">
           Sign in faster with a passkey
         </h2>
         <p className="text-sm text-gray-500">
@@ -140,11 +154,11 @@ function LiveIndicator() {
   return (
     <span
       aria-live="polite"
-      className="flex items-center gap-2 text-[13px] text-gray-600 dark:text-gray-400"
+      className="flex items-center gap-2 text-[13px] text-sidebar-muted"
     >
       <span
         aria-hidden="true"
-        className={`size-2 rounded-full ${live ? 'bg-green-600 dark:bg-green-500' : 'bg-amber-600 dark:bg-amber-500'}`}
+        className={`size-2 rounded-full ${live ? 'bg-green-400' : 'bg-marigold'}`}
       />
       {live
         ? 'Live'
@@ -164,9 +178,16 @@ function StorageMeter() {
   const used = Number(q.data.usedBytes)
   const quota = Number(q.data.quotaBytes)
   return (
-    <div className="flex flex-col gap-2">
-      <Progress label="Storage used" value={used} max={quota || 1} />
-      <p className="text-[13px] text-gray-500 tabular-nums">
+    <div className="flex flex-col gap-2 px-2">
+      <p className="text-[13px] font-semibold">Storage</p>
+      <Blocks
+        label="Storage used"
+        value={used}
+        max={quota || 1}
+        count={30}
+        className="grid grid-cols-10 text-marigold *:aspect-square *:size-auto [&>.opacity-20]:bg-white"
+      />
+      <p className="text-[13px] text-sidebar-muted tabular-nums">
         {fmtBytes(used)} of {fmtBytes(quota)} used
       </p>
     </div>
@@ -185,7 +206,9 @@ const tabs = [
 function Nav({ bar }: { bar?: boolean }) {
   const inFolder = useLocation().pathname.startsWith('/f/')
   return (
-    <nav
+    // layoutRoot: the bar is fixed, so page scroll must not count as the marker moving.
+    <motion.nav
+      layoutRoot={bar}
       aria-label="Main"
       className={
         bar
@@ -193,28 +216,47 @@ function Nav({ bar }: { bar?: boolean }) {
           : 'hidden flex-col gap-0.5 md:flex'
       }
     >
-      {tabs.map(({ to, label, icon: Icon }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={to === '/'}
-          className={({ isActive }) =>
-            twMerge(
-              'flex items-center text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-              bar
-                ? 'min-h-14 flex-1 flex-col justify-center gap-1 text-xs'
-                : 'h-9 gap-3 rounded-lg px-3',
-              isActive || (to === '/' && inFolder)
-                ? 'bg-secondary text-secondary-foreground [&_svg]:text-blue-600 dark:[&_svg]:text-blue-400'
-                : 'text-gray-600 hover:bg-accent dark:text-gray-400',
-            )
-          }
-        >
-          <Icon aria-hidden="true" className="size-[18px]" />
-          {label}
-        </NavLink>
-      ))}
-    </nav>
+      {tabs.map(({ to, label, icon: Icon }) => {
+        const here = to === '/' && inFolder
+        return (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === '/'}
+            className={({ isActive }) =>
+              twMerge(
+                'relative flex items-center text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset',
+                bar
+                  ? 'min-h-14 flex-1 flex-col justify-center gap-1 text-xs focus-visible:ring-ring'
+                  : 'h-9 gap-3 rounded-lg px-3 focus-visible:ring-marigold',
+                isActive || here
+                  ? bar
+                    ? 'font-semibold text-primary dark:text-blue-300'
+                    : 'bg-white/10 text-white'
+                  : bar
+                    ? 'text-gray-600 hover:bg-accent dark:text-gray-400'
+                    : 'text-sidebar-muted hover:bg-sidebar-hover hover:text-white',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                {(isActive || here) && (
+                  <motion.span
+                    aria-hidden="true"
+                    layoutId={bar ? 'nav-tab' : 'nav-side'}
+                    transition={{ duration: 0.22, ease: 'easeOut' }}
+                    className={`absolute rounded-full bg-marigold ${bar ? 'inset-x-4 top-0 h-[3px]' : 'inset-y-0 left-0 w-[3px]'}`}
+                  />
+                )}
+                <Icon aria-hidden="true" className="size-[18px]" />
+                {label}
+              </>
+            )}
+          </NavLink>
+        )
+      })}
+    </motion.nav>
   )
 }
 
@@ -240,17 +282,20 @@ function Shell() {
   }
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-gray-200 bg-gray-50 p-4 md:flex dark:border-gray-800 dark:bg-gray-900">
-        <Wordmark className="px-2 pt-1" />
+      <motion.aside
+        layoutRoot
+        className="sticky top-0 hidden h-dvh flex-col gap-6 bg-sidebar p-4 text-white md:flex"
+      >
+        <Wordmark onPine className="px-2 pt-1" />
         <Nav />
         <div className="mt-auto flex flex-col gap-4">
           <StorageMeter />
-          <div className="flex items-center justify-between gap-2 border-t border-gray-200 pt-4 dark:border-gray-800">
+          <div className="flex items-center justify-between gap-2 border-t border-white/10 px-2 pt-4">
             {desktop && <LiveIndicator />}
             <Button
               variant="ghost"
               size="sm"
-              className="-mr-2"
+              className="-mr-2 ml-auto hover:bg-sidebar-hover hover:text-white focus-visible:outline-marigold"
               disabled={signingOut}
               onClick={out}
             >
@@ -259,14 +304,15 @@ function Shell() {
             </Button>
           </div>
         </div>
-      </aside>
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-gray-200 bg-white px-4 md:hidden dark:border-gray-800 dark:bg-gray-950">
-        <Wordmark />
+      </motion.aside>
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between bg-sidebar px-4 text-white md:hidden">
+        <Wordmark onPine />
         <div className="flex items-center gap-1">
           {!desktop && <LiveIndicator />}
           <Button
             variant="ghost"
             size="icon"
+            className="hover:bg-sidebar-hover hover:text-white focus-visible:outline-marigold"
             aria-label="Sign out"
             title="Sign out"
             disabled={signingOut}
@@ -293,25 +339,35 @@ function FolderRoute() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<RequireGuest />}>
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-        </Route>
-        <Route element={<RequireAuth />}>
-          <Route path="/link-device" element={<LinkDevice />} />
-          <Route element={<Shell />}>
-            <Route index element={<FolderRoute />} />
-            <Route path="/f/:folderId" element={<FolderRoute />} />
-            <Route path="/trash" element={<Trash />} />
-            <Route path="/devices" element={<Devices />} />
-            <Route path="/shared" element={<Shared />} />
-            <Route path="/settings" element={<Settings />} />
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <Routes>
+          <Route element={<RequireGuest />}>
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route
+              path="/home"
+              element={
+                <Suspense fallback={<Loading />}>
+                  <Home />
+                </Suspense>
+              }
+            />
           </Route>
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </BrowserRouter>
+          <Route element={<RequireAuth />}>
+            <Route path="/link-device" element={<LinkDevice />} />
+            <Route element={<Shell />}>
+              <Route index element={<FolderRoute />} />
+              <Route path="/f/:folderId" element={<FolderRoute />} />
+              <Route path="/trash" element={<Trash />} />
+              <Route path="/devices" element={<Devices />} />
+              <Route path="/shared" element={<Shared />} />
+              <Route path="/settings" element={<Settings />} />
+            </Route>
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </MotionConfig>
   )
 }

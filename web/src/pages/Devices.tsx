@@ -89,7 +89,7 @@ export default function Devices() {
                 key={d.id}
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5"
               >
-                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                <span className="grid size-10 shrink-0 place-items-center bg-mist text-gray-600 rounded-[3px] [clip-path:polygon(0_0,70%_0,100%_30%,100%_100%,0_100%)] dark:text-gray-300">
                   <Icon
                     aria-hidden="true"
                     className="size-5"

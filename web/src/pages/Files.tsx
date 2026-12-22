@@ -21,6 +21,7 @@ import {
 import { Link, useNavigate, useParams } from 'react-router'
 import { errorText, files, sharedQuery } from '../api'
 import { Button } from '../components/button'
+import { FileTile } from '../components/file-icon'
 import { Segment, SegmentedGroup } from '../components/segmented'
 import { Skeleton } from '../components/skeleton'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
@@ -57,6 +58,9 @@ function sorted(entries: FileInfo[], key: SortKey, asc: boolean) {
   )
 }
 
+// Measuring every row on each reorder gets slow in big folders.
+const MAX_GLIDING_ROWS = 100
+
 const tiles = 'grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3'
 
 /** Placeholder with the same row heights and columns as the list, so nothing jumps when the folder arrives. */
@@ -78,14 +82,18 @@ function LoadingFiles({ grid }: { grid: boolean }) {
           ))}
         </div>
       ) : (
-        <div className="divide-y divide-gray-200 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+        <div className="divide-y divide-gray-200 border-b border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          <div className="hidden h-12 md:block" />
           {n.map((i) => (
             <div
               key={i}
-              className={`grid min-h-14 items-center gap-3 px-3 md:min-h-12 ${listCols}`}
+              className={`grid min-h-14 items-center gap-3 px-3 ${listCols}`}
             >
               <Skeleton className="size-4" />
-              <Skeleton className="h-4 w-1/2 max-w-64" />
+              <div className="flex items-center gap-3">
+                <Skeleton className="size-10 shrink-0" />
+                <Skeleton className="h-4 w-1/2 max-w-64" />
+              </div>
               <Skeleton className="hidden h-4 w-20 md:block" />
               <Skeleton className="hidden h-4 w-12 justify-self-end md:block" />
               <span />
@@ -105,28 +113,8 @@ function EmptyFolder({
   onPick: () => void
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-gray-300 px-4 py-14 text-center dark:border-gray-700">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 96 72"
-        className="h-16 text-gray-400"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M8 22a6 6 0 0 1 6-6h18l8 8h42a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z" />
-        <rect
-          x="34"
-          y="30"
-          width="28"
-          height="22"
-          rx="3"
-          className="fill-white stroke-primary dark:fill-gray-950"
-        />
-        <path d="M40 38h16M40 44h10" className="stroke-primary" />
-      </svg>
+    <div className="flex flex-col items-center gap-3 border-y border-gray-200 px-4 py-14 text-center dark:border-gray-800">
+      <FileTile name="" isDir className="size-16" />
       <p className="max-w-sm text-sm text-gray-600 dark:text-gray-300">
         {readOnly
           ? 'This folder is empty.'
@@ -180,6 +168,13 @@ export default function Files() {
   const [notice, setNotice] = useState('')
   const rows = useRef<(HTMLLIElement | null)[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
+  // What the folder held on first paint; only rows that arrive later fade in.
+  const [first, setFirst] = useState<{ folder: string; ids: Set<string> }>()
+  if (q.data && first?.folder !== folderId)
+    setFirst({
+      folder: folderId,
+      ids: new Set(q.data.entries.map((e) => e.id)),
+    })
 
   const entries = sorted(q.data?.entries ?? [], sortKey, asc)
   const chosen = entries.filter((e) => selected.has(e.id))
@@ -344,7 +339,7 @@ export default function Files() {
     <div className={chosen.length ? 'pb-44 md:pb-20' : ''}>
       <header className="mb-5">
         <nav aria-label="Breadcrumb">
-          <ol className="flex flex-wrap items-center gap-x-1.5 text-2xl leading-9 font-semibold tracking-tight md:text-[28px]">
+          <ol className="flex flex-wrap items-center gap-x-1.5 font-display text-2xl leading-9 font-bold tracking-tight md:text-[28px]">
             {loadingFolder ? (
               <>
                 <li>
@@ -514,7 +509,7 @@ export default function Files() {
         </p>
       )}
       {share?.encrypted && (
-        <div className="mb-4 flex gap-2.5 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+        <div className="mb-4 flex gap-2.5 rounded-xl bg-mist p-3 text-sm text-blue-900 dark:text-blue-100">
           <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <p role="status">
             End-to-end encrypted vault: file contents are encrypted on your
@@ -549,16 +544,10 @@ export default function Files() {
           onPick={() => fileInput.current?.click()}
         />
       ) : (
-        <div
-          className={
-            grid
-              ? undefined
-              : 'rounded-xl border border-gray-200 dark:border-gray-800'
-          }
-        >
+        <div>
           {!grid && (
             <div
-              className={`hidden h-10 items-center gap-3 rounded-t-xl border-b border-gray-200 bg-gray-50 px-3 text-gray-500 md:grid dark:border-gray-800 dark:bg-gray-900 ${listCols}`}
+              className={`hidden h-12 items-center gap-3 border-b border-gray-200 px-3 text-gray-500 md:grid dark:border-gray-800 ${listCols}`}
             >
               <span />
               {head('name', 'Name')}
@@ -573,7 +562,9 @@ export default function Files() {
             aria-multiselectable="true"
             onKeyDown={onKey}
             className={
-              grid ? tiles : 'divide-y divide-gray-200 dark:divide-gray-800'
+              grid
+                ? tiles
+                : 'divide-y divide-gray-200 border-b border-gray-200 dark:divide-gray-800 dark:border-gray-800'
             }
           >
             {entries.map((f, i) => (
@@ -581,6 +572,11 @@ export default function Files() {
                 key={f.id}
                 f={f}
                 grid={grid}
+                index={i}
+                glide={entries.length <= MAX_GLIDING_ROWS}
+                arrived={
+                  entries.length <= MAX_GLIDING_ROWS && !first?.ids.has(f.id)
+                }
                 selected={selected.has(f.id)}
                 tabIndex={i === focusIdx ? 0 : -1}
                 mounted={shares.find((s) => s.mountId === f.id)}
@@ -612,9 +608,9 @@ export default function Files() {
       {dragging && !readOnly && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-30 bg-white/85 p-3 dark:bg-gray-950/85"
+          className="pointer-events-none fixed inset-0 z-30 bg-white/90 p-3 dark:bg-gray-950/90"
         >
-          <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+          <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-primary bg-marigold-soft text-gray-900 dark:border-blue-300 dark:text-gray-100">
             <Upload className="size-10" strokeWidth={1.5} />
             <p className="text-xl font-semibold">Drop files to upload</p>
           </div>

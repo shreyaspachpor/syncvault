@@ -147,11 +147,11 @@ export default function LinkDialog({
       {active.length > 0 && (
         <section aria-label="Active links">
           <h3 className="mb-2 text-sm font-semibold">Active links</h3>
-          <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          <ul className="divide-y divide-gray-200 border-y border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {active.map((l) => (
               <li
                 key={l.id}
-                className="flex items-center gap-2 py-1.5 pr-1.5 pl-3 text-sm"
+                className="flex items-center gap-2 py-1.5 text-sm"
                 aria-label={`Link created ${l.createdAt ? timestampDate(l.createdAt).toLocaleString() : ''}`}
               >
                 <span className="flex-1">{describe(l)}</span>

@@ -1,12 +1,12 @@
 import type { ComponentProps } from 'react'
 import { twMerge } from 'tailwind-merge'
 
-/** The bordered, hairline-divided list used by Shared, Trash and Devices. */
+/** The open, hairline-divided list used by Shared, Trash and Devices. */
 export function List({ className, ...props }: ComponentProps<'ul'>) {
   return (
     <ul
       className={twMerge(
-        'divide-y divide-gray-200 overflow-hidden rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800',
+        'divide-y divide-gray-200 border-y border-gray-200 dark:divide-gray-800 dark:border-gray-800',
         className,
       )}
       {...props}
@@ -19,10 +19,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={twMerge(
-        'animate-pulse rounded-md bg-gray-100 dark:bg-gray-800',
-        className,
-      )}
+      className={twMerge('animate-pulse rounded-md bg-mist', className)}
     />
   )
 }
@@ -33,7 +30,7 @@ export function ListSkeleton({ rows = 3 }: { rows?: number }) {
     <List aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <li key={i} className="flex items-center gap-3 px-4 py-3.5">
-          <Skeleton className="size-9 rounded-lg" />
+          <Skeleton className="size-10 rounded-[3px] [clip-path:polygon(0_0,70%_0,100%_30%,100%_100%,0_100%)]" />
           <div className="flex flex-1 flex-col gap-2">
             <Skeleton className="h-4 w-40" />
             <Skeleton className="h-3.5 w-56 max-w-full" />

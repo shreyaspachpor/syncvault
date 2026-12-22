@@ -4,9 +4,11 @@ import { twMerge } from 'tailwind-merge'
 const item =
   'relative inline-flex h-9 cursor-pointer items-center justify-center gap-2 px-3 text-sm font-medium transition-colors select-none pointer-coarse:h-11 [&_svg]:size-4'
 const idle = 'text-gray-600 hover:bg-accent dark:text-gray-300'
-const on = 'bg-secondary text-secondary-foreground'
+// The underline marks the choice where the quiet fill alone is too faint.
+const on =
+  'bg-secondary text-secondary-foreground shadow-[inset_0_-2px_0_var(--color-ring)]'
 
-/** Joined buttons (list/grid, theme, bulk actions): one border, shared edges. */
+/** Joined buttons (list/grid, theme, bulk actions): one hairline border, shared edges. */
 export function SegmentedGroup({
   label,
   className,
@@ -21,7 +23,7 @@ export function SegmentedGroup({
       role="group"
       aria-label={label}
       className={twMerge(
-        'inline-flex divide-x divide-input overflow-hidden rounded-lg border border-input',
+        'inline-flex divide-x divide-gray-200 overflow-hidden rounded-[10px] border border-gray-200 dark:divide-gray-800 dark:border-gray-800',
         className,
       )}
     >
@@ -64,7 +66,7 @@ export function SegmentRadio({
       className={twMerge(
         item,
         idle,
-        'has-checked:bg-secondary has-checked:text-secondary-foreground has-focus-visible:z-10 has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset',
+        'has-checked:bg-secondary has-checked:text-secondary-foreground has-checked:shadow-[inset_0_-2px_0_var(--color-ring)] has-focus-visible:z-10 has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset',
         className,
       )}
     >

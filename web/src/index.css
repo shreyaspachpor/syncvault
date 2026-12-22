@@ -9,51 +9,77 @@
     format('woff2-variations');
 }
 
-/* Graphite and teal (#353535 #3c6e71 #ffffff #d9d9d9 #284b63), spread over Tailwind's gray and blue so every
-   existing class picks it up. gray-500 is muted text in both modes, so it needs a value per mode. */
+@font-face {
+  font-family: 'Bricolage Grotesque Variable';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/bricolage-grotesque-latin-wght-normal.woff2')
+    format('woff2-variations');
+}
+
+/* Pine, marigold and flat file-type tiles. Tailwind's gray (green-tinted) and blue (pine) scales are redefined so
+   every existing class picks them up. gray-500 is muted text in both modes, so it needs a value per mode. */
 @theme {
-  --color-gray-50: #f8f9f9;
-  --color-gray-100: #f0f1f1;
-  --color-gray-200: #e5e6e6;
-  --color-gray-300: #d9d9d9;
-  --color-gray-400: #a5a9a9;
-  --color-gray-500: light-dark(#686c6c, #979c9c);
-  --color-gray-600: #565a5a;
-  --color-gray-700: #474a4b;
-  --color-gray-800: #303333;
-  --color-gray-900: #232626;
-  --color-gray-950: #191b1b;
-  --color-blue-50: #eff6f6;
-  --color-blue-100: #dcebeb;
-  --color-blue-200: #bcd7d8;
-  --color-blue-300: #a4cbcd;
-  --color-blue-400: #8cc0c2;
-  --color-blue-500: #5a9396;
-  --color-blue-600: #3c6e71;
-  --color-blue-700: #284b63;
-  --color-blue-800: #23425a;
-  --color-blue-900: #25474f;
-  --color-blue-950: #1c3339;
+  --color-gray-50: #f7f9f8;
+  --color-gray-100: #eef2f0;
+  --color-gray-200: #e2e8e5;
+  --color-gray-300: #d5dcd9;
+  --color-gray-400: #a0ada8;
+  --color-gray-500: light-dark(#5f6d68, #95a39e);
+  --color-gray-600: #4f5c57;
+  --color-gray-700: #404c47;
+  --color-gray-800: #2a3531;
+  --color-gray-900: #1d2623;
+  --color-gray-950: #141b19;
+  --color-blue-50: #eef6f3;
+  --color-blue-100: #dbede6;
+  --color-blue-200: #b9dccf;
+  --color-blue-300: #95ccb9;
+  --color-blue-400: #6fbba3;
+  --color-blue-500: #3f937b;
+  --color-blue-600: #2b7a64;
+  --color-blue-700: #14463a;
+  --color-blue-800: #113b31;
+  --color-blue-900: #16392f;
+  --color-blue-950: #122b24;
+  --color-marigold: #f6b73c;
+  --color-marigold-soft: light-dark(#fff6e3, #3a2e12);
+  /* Ink for anything on a marigold or tile fill. */
+  --color-on-tile: #14211d;
+  --color-tile-folder: #f6b73c;
+  --color-tile-doc: #8cc4ea;
+  --color-tile-image: #f47c5d;
+  --color-tile-sheet: #7cc58b;
+  --color-tile-media: #c3b1ea;
+  --color-tile-archive: #d8c9a8;
+  --color-tile-other: #c5d0cb;
+  --color-sidebar: light-dark(#14463a, #0f3229);
+  --color-sidebar-hover: rgb(255 255 255 / 0.08);
+  --color-sidebar-muted: #b9d0c6;
+  --color-mist: light-dark(#edf2ef, var(--color-gray-800));
   /* Names shadcn/ui components use (src/components). */
   --color-background: light-dark(#ffffff, var(--color-gray-950));
-  --color-primary: var(--color-blue-600);
+  --color-primary: light-dark(#14463a, #2b7a64);
+  --color-primary-hover: light-dark(#0e352b, #236753);
   --color-primary-foreground: #ffffff;
-  --color-secondary: light-dark(var(--color-gray-200), var(--color-gray-800));
+  --color-secondary: var(--color-mist);
   --color-secondary-foreground: light-dark(
     var(--color-gray-900),
     var(--color-gray-100)
   );
-  --color-accent: light-dark(var(--color-gray-100), var(--color-gray-800));
+  --color-accent: var(--color-mist);
   --color-accent-foreground: light-dark(
     var(--color-gray-900),
     var(--color-gray-100)
   );
   --color-destructive: var(--color-red-600);
-  --color-input: light-dark(var(--color-gray-300), var(--color-gray-700));
-  --color-ring: light-dark(var(--color-blue-600), var(--color-blue-400));
+  --color-input: light-dark(#84918c, #66766f);
+  --color-ring: light-dark(#14463a, #f6b73c);
   --font-sans:
     'Hanken Grotesk Variable', ui-sans-serif, system-ui, -apple-system,
     'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', var(--font-sans);
   --color-red-400: #e58f89;
   --color-red-600: #b3403a;
   --color-red-700: #933430;
@@ -73,7 +99,7 @@
 
 :root {
   color-scheme: light dark;
-  accent-color: light-dark(var(--color-blue-600), var(--color-blue-400));
+  accent-color: var(--color-primary);
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -90,7 +116,7 @@ body {
 @layer base {
   input[type='checkbox'],
   input[type='radio'] {
-    @apply size-4 shrink-0 cursor-pointer appearance-none border border-gray-400 bg-white transition-colors checked:border-primary checked:bg-primary pointer-coarse:size-5 dark:border-gray-500 dark:bg-gray-900 dark:checked:border-primary dark:checked:bg-primary;
+    @apply size-4 shrink-0 cursor-pointer appearance-none border border-input bg-white transition-colors checked:border-primary checked:bg-primary pointer-coarse:size-5 dark:bg-gray-900 dark:checked:border-primary dark:checked:bg-primary;
   }
   input[type='checkbox'] {
     @apply rounded-[5px] checked:bg-center;
@@ -122,6 +148,11 @@ body {
     transform: translateY(8px) scale(0.98);
   }
 }
+@keyframes sv-block {
+  from {
+    transform: scale(0.4);
+  }
+}
 @keyframes sv-draw {
   from {
     stroke-dashoffset: 1;
@@ -142,54 +173,6 @@ dialog[open]::backdrop {
     animation: none !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-/* Sign-in scene: a changed block leaves the first device, lands on the second (18s loop, three offset copies). */
-@keyframes sv-travel {
-  0% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  12% {
-    transform: translateY(0);
-  }
-  62% {
-    opacity: 1;
-    transform: translateY(44dvh);
-  }
-  72%,
-  100% {
-    opacity: 0;
-    transform: translateY(44dvh);
-  }
-}
-@keyframes sv-land {
-  0%,
-  58% {
-    opacity: 0;
-  }
-  66%,
-  92% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-.sv-travel {
-  z-index: 1;
-  animation: sv-travel 18s ease-in-out infinite;
-}
-.sv-land {
-  animation: sv-land 18s linear infinite;
-}
-/* The landed state is the resting one, so reduced motion shows it. */
-.sv-travel {
-  opacity: 0;
-}
-[data-paused] .sv-travel,
-[data-paused] .sv-land {
-  animation-play-state: paused;
 }
 
 /* Height of the phone tab bar, for anything fixed to the bottom of the screen (0 on desktop). */
