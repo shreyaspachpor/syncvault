@@ -6,7 +6,7 @@ import { errorText, files, queryClient } from '../api'
 import type { TrashItem } from '../gen/syncvault/v1/files_pb'
 import { Button } from '../components/button'
 import { EmptyState, PageHeader, SuccessTick } from '../components/feedback'
-import { FileIcon } from '../components/file-icon'
+import { FileTile } from '../components/file-icon'
 import { List, ListSkeleton } from '../components/list'
 import { ErrorText, Modal } from '../ui'
 
@@ -130,7 +130,7 @@ export default function Trash() {
               <li
                 key={f.id}
                 aria-label={f.name}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-accent/60"
+                className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 ${selected.has(f.id) ? 'bg-marigold-soft' : 'hover:bg-accent/60'}`}
               >
                 <input
                   type="checkbox"
@@ -138,7 +138,7 @@ export default function Trash() {
                   checked={selected.has(f.id)}
                   onChange={() => toggle(f.id)}
                 />
-                <FileIcon name={f.name} isDir={f.isDir} className="size-6" />
+                <FileTile name={f.name} isDir={f.isDir} />
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="truncate font-medium">{f.name}</p>
                   <p className="truncate text-[13px] text-gray-500 tabular-nums">

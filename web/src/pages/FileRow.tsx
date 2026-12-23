@@ -1,10 +1,11 @@
 import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { Lock, MoreHorizontal } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type MouseEvent, type Ref } from 'react'
 import { Link } from 'react-router'
 import { Badge } from '../components/feedback'
 import { Button } from '../components/button'
-import { FileIcon } from '../components/file-icon'
+import { FileTile } from '../components/file-icon'
 import type { FileInfo } from '../gen/syncvault/v1/files_pb'
 import type { SharedFolder } from '../gen/syncvault/v1/share_pb'
 import { ago, fmtBytes } from '../format'
@@ -19,6 +20,9 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 export default function FileRow({
   f,
   grid,
+  index,
+  glide,
+  arrived,
   selected,
   tabIndex,
   mounted,
@@ -31,6 +35,9 @@ export default function FileRow({
 }: {
   f: FileInfo
   grid: boolean
+  index: number
+  glide: boolean
+  arrived: boolean
   selected: boolean
   tabIndex: number
   mounted?: SharedFolder
@@ -68,7 +75,7 @@ export default function FileRow({
     <span className="block truncate font-medium">{f.name}</span>
   )
   const badge = mounted && (
-    <Badge tone="accent" className="shrink-0">
+    <Badge className="shrink-0">
       {mounted.encrypted && (
         <>
           <Lock aria-hidden="true" className="size-3" />
@@ -116,10 +123,14 @@ export default function FileRow({
         <MoreHorizontal aria-hidden="true" />
       </Button>
       {menu && (
-        <div
+        <motion.div
           role="menu"
           aria-label={`Actions for ${f.name}`}
-          className={`absolute right-0 z-20 min-w-48 ${up ? 'bottom-full mb-1' : 'top-full mt-1'} rounded-lg border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-800 dark:bg-gray-900`}
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.14 }}
+          style={{ originX: 1, originY: up ? 1 : 0 }}
+          className={`absolute right-0 z-20 min-w-48 ${up ? 'bottom-full mb-1' : 'top-full mt-1'} rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-800 dark:bg-gray-900`}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Escape') setMenu(false)
@@ -141,13 +152,19 @@ export default function FileRow({
               {label}
             </button>
           ))}
-        </div>
+        </motion.div>
       )}
     </div>
   )
 
   return (
-    <li
+    <motion.li
+      // No exit animation: a removed row must leave the DOM at once.
+      layout={glide ? 'position' : false}
+      layoutDependency={index}
+      initial={arrived ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.22 }}
       ref={rowRef}
       role="row"
       aria-label={f.name}
@@ -155,10 +172,11 @@ export default function FileRow({
       tabIndex={tabIndex}
       onClick={onRowClick}
       onDoubleClick={onOpen}
-      className={`relative cursor-default outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
+      // A gliding row is its own stacking context, so the one with the open menu goes on top.
+      className={`relative ${menu ? 'z-20' : ''} cursor-default outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
         grid
-          ? `flex flex-col rounded-xl border p-2 transition-colors ${selected ? 'border-primary bg-blue-50 dark:bg-blue-950' : 'border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-900'}`
-          : `grid min-h-14 items-center gap-3 px-3 transition-colors last:rounded-b-xl md:min-h-12 ${listCols} ${selected ? 'bg-blue-50 dark:bg-blue-950' : 'hover:bg-gray-50 dark:hover:bg-gray-900'}`
+          ? `flex flex-col rounded-xl border p-2 transition-colors ${selected ? 'border-marigold bg-marigold-soft' : 'border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-900'}`
+          : `grid min-h-14 items-center gap-3 px-3 transition-colors ${listCols} ${selected ? 'bg-marigold-soft' : 'hover:bg-gray-50 dark:hover:bg-gray-900'}`
       }`}
     >
       <div
@@ -171,14 +189,14 @@ export default function FileRow({
         <>
           <div
             role="gridcell"
-            className="grid aspect-[4/3] place-items-center rounded-lg bg-gray-100 dark:bg-gray-800"
+            className="grid aspect-[4/3] place-items-center rounded-lg bg-mist"
           >
-            <FileIcon
+            <FileTile
               name={f.name}
               isDir={f.isDir}
               shared={!!mounted}
               vault={mounted?.encrypted}
-              className="size-10"
+              className="size-16"
             />
           </div>
           <div role="gridcell" className="min-w-0 px-1 pt-2 pb-1">
@@ -198,11 +216,12 @@ export default function FileRow({
       ) : (
         <>
           <div role="gridcell" className="flex min-w-0 items-center gap-3">
-            <FileIcon
+            <FileTile
               name={f.name}
               isDir={f.isDir}
               shared={!!mounted}
               vault={mounted?.encrypted}
+              className="size-10 shrink-0"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -232,6 +251,6 @@ export default function FileRow({
           </div>
         </>
       )}
-    </li>
+    </motion.li>
   )
 }

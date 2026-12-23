@@ -3,7 +3,7 @@ import { uploads } from '../api'
 import { fmtBytes } from '../format'
 import { RotateCcw } from 'lucide-react'
 import { Button, buttonVariants } from '../components/button'
-import { FileIcon } from '../components/file-icon'
+import { FileTile } from '../components/file-icon'
 import { dropPending, listPending, type Pending } from './pending'
 import { activeSessions, resumeUpload, useUploads } from './uploads'
 
@@ -27,7 +27,7 @@ export default function ResumeUploads() {
   return (
     <section
       aria-label="Interrupted uploads"
-      className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-gray-900"
+      className="mb-4 rounded-xl bg-mist p-4"
     >
       <h2 className="flex items-center gap-2 font-semibold">
         <RotateCcw
@@ -44,9 +44,9 @@ export default function ResumeUploads() {
       <ul className="flex flex-col gap-2">
         {pending.map((p) => (
           <li key={p.sessionId} className="flex items-center gap-2.5 text-sm">
-            <FileIcon name={p.name} />
+            <FileTile name={p.name} className="size-8 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{p.name}</span>
-            <span className="text-[13px] text-gray-500 tabular-nums">
+            <span className="text-[13px] text-gray-600 tabular-nums dark:text-gray-300">
               {fmtBytes(p.size)}
             </span>
             <label
@@ -54,7 +54,7 @@ export default function ResumeUploads() {
                 variant: 'outline',
                 size: 'sm',
                 className:
-                  'cursor-pointer has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring',
+                  'cursor-pointer bg-white has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring dark:bg-gray-900',
               })}
             >
               Resume
@@ -72,6 +72,7 @@ export default function ResumeUploads() {
             <Button
               variant="ghost"
               size="sm"
+              className="hover:bg-white dark:hover:bg-gray-700"
               aria-label={`Discard upload of ${p.name}`}
               onClick={() => discard(p)}
             >

@@ -22,9 +22,9 @@ export default function SelectionBar({
       <div
         role="toolbar"
         aria-label="Selection"
-        className="pointer-events-auto flex w-full max-w-md flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-2 shadow-lg [animation:sv-pop-in_180ms_ease-out] md:w-auto md:max-w-none dark:border-gray-800 dark:bg-gray-900"
+        className="pointer-events-auto flex w-full max-w-md flex-wrap items-center gap-2 rounded-xl bg-primary p-2 text-white shadow-lg [animation:sv-pop-in_180ms_ease-out] md:w-auto md:max-w-none [&_button:focus-visible]:ring-marigold"
       >
-        <span className="pl-2 text-sm font-medium tabular-nums">
+        <span className="pl-2 text-sm font-medium tabular-nums md:border-r md:border-white/25 md:pr-4">
           {count} selected
         </span>
         <Button
@@ -32,20 +32,21 @@ export default function SelectionBar({
           size="icon-sm"
           aria-label="Clear selection"
           title="Clear selection"
+          className="hover:bg-white/15 hover:text-white md:order-last"
           onClick={onClear}
         >
           <X aria-hidden="true" />
         </Button>
         <SegmentedGroup
           label="Actions"
-          className={`md:order-none md:w-auto ${icons ? 'order-last w-full' : ''}`}
+          className={`divide-x-0 border-0 md:order-none md:w-auto ${icons ? 'order-last w-full' : ''}`}
         >
           {main.map(({ key, label, icon: Icon, run, busy }) => (
             <Segment
               key={key}
               title={label}
               disabled={busy}
-              className={icons ? 'max-md:flex-1' : undefined}
+              className={`rounded-lg text-white hover:bg-white/15 dark:text-white ${icons ? 'max-md:flex-1' : ''}`}
               onClick={run}
             >
               <Icon aria-hidden="true" />
@@ -57,8 +58,8 @@ export default function SelectionBar({
         </SegmentedGroup>
         {del && (
           <Button
-            variant="destructive"
-            className="ml-auto md:ml-0"
+            variant="ghost"
+            className="ml-auto bg-white text-red-700 hover:bg-red-50 hover:text-red-700 md:ml-0"
             onClick={del.run}
           >
             <del.icon aria-hidden="true" />

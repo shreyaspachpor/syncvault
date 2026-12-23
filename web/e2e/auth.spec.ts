@@ -86,42 +86,22 @@ test('two tabs refreshing at once stay signed in', async ({
   }
 })
 
-// Drawn without a graphics card the glass freezes the page for seconds, so the plain card must stay.
-test('sign-in stays responsive without a graphics card', async ({ page }) => {
-  await page.goto('/login')
-  const software = await page.evaluate(() => {
-    const gl = document.createElement('canvas').getContext('webgl2')
-    const info = gl?.getExtension('WEBGL_debug_renderer_info')
-    return (
-      !gl ||
-      /swiftshader|llvmpipe/i.test(
-        String(gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)),
-      )
-    )
-  })
-  test.skip(!software, 'this machine has a graphics card')
-  await page.waitForLoadState('networkidle')
-  await expect(page.locator('canvas')).toHaveCount(0)
-})
-
-test('a slow computer drops the glass and keeps what was typed', async ({
+test('the tabs switch between sign-in and sign-up, keeping the return page', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    // Pretend to have a graphics card, but one that draws about 10 frames a second.
-    const real = WebGL2RenderingContext.prototype.getParameter
-    WebGL2RenderingContext.prototype.getParameter = function (name) {
-      return name === 0x9246 ? 'Old card' : real.call(this, name)
-    }
-    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 8 })
-    window.requestAnimationFrame = (f) =>
-      window.setTimeout(() => f(performance.now()), 100)
-    window.cancelAnimationFrame = (id) => window.clearTimeout(id)
-  })
-  await page.goto('/login')
-  await expect(page.locator('canvas')).not.toHaveCount(0)
-  await page.getByLabel('Email').fill('typed@example.com')
-  await expect(page.locator('canvas')).toHaveCount(0, { timeout: 20_000 })
-  await expect(page.getByLabel('Email')).toHaveValue('typed@example.com')
-  await expect(page.getByLabel('Email')).toBeFocused()
+  await page.goto('/devices')
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await expect(page).toHaveURL(/\/signup$/)
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await page.getByRole('button', { name: 'Use a password instead' }).click()
+  await page.getByLabel('Email').fill(uniqueEmail())
+  await page.getByLabel('Display name').fill('E2E User')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page
+    .getByRole('button', { name: 'Create account', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/devices$/)
 })

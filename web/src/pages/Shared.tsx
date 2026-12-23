@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { errorText, queryClient, sharedQuery, shares } from '../api'
 import { Button } from '../components/button'
 import { Badge, EmptyState, PageHeader } from '../components/feedback'
-import { FileIcon } from '../components/file-icon'
+import { FileTile } from '../components/file-icon'
 import { List, ListSkeleton } from '../components/list'
 import { ErrorText } from '../ui'
 
@@ -46,12 +46,11 @@ export default function Shared() {
               aria-label={f.mountName}
               className="flex items-center gap-3 px-4 py-3 hover:bg-accent/60"
             >
-              <FileIcon
+              <FileTile
                 name={f.mountName}
                 isDir
                 shared={!f.encrypted}
                 vault={f.encrypted}
-                className="size-6"
               />
               <span className="min-w-0 flex-1">
                 <Link

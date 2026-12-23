@@ -100,7 +100,7 @@ export default function ShareDialog({
   return (
     <Modal open onClose={onClose} title={`Share ${folder.name}`}>
       {share?.encrypted && (
-        <div className="mb-4 flex gap-2.5 rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+        <div className="mb-4 flex gap-2.5 rounded-xl bg-mist p-3 text-sm text-blue-900 dark:text-blue-100">
           <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <p>
             This is an encrypted vault. Invitees must have set up encryption
@@ -152,19 +152,19 @@ export default function ShareDialog({
       {ns && (
         <section aria-label="People with access">
           <h3 className="mb-2 text-sm font-semibold">People with access</h3>
-          <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+          <ul className="divide-y divide-gray-200 border-y border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {members.isPending && (
-              <li className="p-3 text-sm text-gray-500">Loading…</li>
+              <li className="py-3 text-sm text-gray-500">Loading…</li>
             )}
             {members.data?.members.map((m) => (
               <li
                 key={m.userId}
                 aria-label={m.email}
-                className="flex flex-wrap items-center gap-3 p-3 text-sm"
+                className="flex flex-wrap items-center gap-3 py-3 text-sm"
               >
                 <span
                   aria-hidden="true"
-                  className="grid size-8 shrink-0 place-items-center rounded-full bg-gray-100 text-xs font-semibold text-gray-600 uppercase dark:bg-gray-800 dark:text-gray-300"
+                  className="grid size-8 shrink-0 place-items-center rounded-full bg-mist text-xs font-semibold text-gray-600 uppercase dark:text-gray-200"
                 >
                   {(m.displayName || m.email).charAt(0)}
                 </span>

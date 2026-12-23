@@ -60,14 +60,55 @@ export function Progress({
       )}
     >
       <div
-        className="h-full rounded-full bg-primary transition-[width] duration-300"
+        className="h-full rounded-full bg-primary transition-[width] duration-300 dark:bg-blue-400"
         style={{ width: `${pct}%` }}
       />
     </div>
   )
 }
 
-/** A small label such as a role. tone="accent" for the one that matters (teal). */
+/** Progress as a row of small squares in the current text colour (give it a width to make it a board). */
+export function Blocks({
+  value,
+  max = 100,
+  label,
+  count = 24,
+  className,
+}: {
+  value: number
+  max?: number
+  label: string
+  count?: number
+  className?: string
+}) {
+  // Anything above zero shows, and only a finished value fills the last block.
+  const part = Math.floor((value / max) * count)
+  const filled =
+    value <= 0
+      ? 0
+      : value >= max
+        ? count
+        : Math.max(1, Math.min(count - 1, part))
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={Math.min(value, max)}
+      className={twMerge('flex flex-wrap gap-0.5', className)}
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <span
+          key={i}
+          className={`size-3 bg-current ${i < filled ? '[animation:sv-block_160ms_ease-out]' : 'opacity-20'}`}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** A small label such as a role. tone="accent" for the one that matters (pine). */
 export function Badge({
   tone = 'neutral',
   children,
@@ -80,10 +121,10 @@ export function Badge({
   return (
     <span
       className={twMerge(
-        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1 rounded-md bg-mist px-1.5 py-0.5 text-xs font-medium',
         tone === 'accent'
-          ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200'
-          : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+          ? 'text-primary dark:text-blue-300'
+          : 'text-gray-700 dark:text-gray-200',
         className,
       )}
     >
@@ -105,7 +146,7 @@ export function PageHeader({
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
-        <h1 className="text-[28px] leading-9 font-semibold tracking-tight">
+        <h1 className="font-display text-[28px] leading-9 font-semibold tracking-tight">
           {title}
         </h1>
         {description && (
@@ -129,7 +170,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-      <span className="grid size-12 place-items-center rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800">
+      <span className="grid size-12 place-items-center bg-mist text-gray-600 [clip-path:polygon(0_0,70%_0,100%_30%,100%_100%,0_100%)] dark:text-gray-300">
         <Icon aria-hidden="true" className="size-6" strokeWidth={1.5} />
       </span>
       <p className="max-w-sm text-sm text-gray-500">{children}</p>

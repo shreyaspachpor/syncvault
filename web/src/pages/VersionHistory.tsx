@@ -81,14 +81,18 @@ export default function VersionHistory({
       ) : (
         <ol
           aria-label="Versions"
-          className="divide-y divide-gray-200 dark:divide-gray-800"
+          className="ml-1.5 border-l border-gray-200 dark:border-gray-800"
         >
           {versions.map((v, i) => (
             <li
               key={String(v.versionNo)}
               aria-label={`Version ${v.versionNo}`}
-              className="py-4 text-sm first:pt-0"
+              className="relative pb-6 pl-5 text-sm"
             >
+              <span
+                aria-hidden="true"
+                className={`absolute top-1 -left-[5.5px] size-2.5 rounded-[2px] ${i === 0 ? 'bg-marigold' : 'bg-gray-400 dark:bg-gray-600'}`}
+              />
               <div className="mb-1 flex flex-wrap items-center gap-2">
                 <span className="font-semibold">
                   Version {String(v.versionNo)}

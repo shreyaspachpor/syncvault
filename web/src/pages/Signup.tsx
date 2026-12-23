@@ -1,7 +1,6 @@
 import { Code } from '@connectrpc/connect'
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
 import {
   auth,
   createPasskey,
@@ -11,7 +10,7 @@ import {
   signedIn,
 } from '../api'
 import { Button } from '../components/button'
-import { AuthCard, ErrorText, Field, link } from '../ui'
+import { AuthCard, ErrorText, Field } from '../ui'
 
 export default function Signup() {
   const [usePassword, setUsePassword] = useState(!passkeysSupported)
@@ -50,7 +49,7 @@ export default function Signup() {
 
   return (
     <AuthCard title="Create your account">
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label="Email"
           type="email"
@@ -79,28 +78,29 @@ export default function Signup() {
           />
         )}
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" pending={m.isPending}>
+        <Button
+          type="submit"
+          size="lg"
+          className="mt-1 text-base"
+          pending={m.isPending}
+        >
           {usePassword ? 'Create account' : 'Create account with a passkey'}
         </Button>
       </form>
       {!usePassword && (
-        <button
+        <Button
           type="button"
-          className={`${link} self-start`}
+          variant="line"
+          size="lg"
+          className="text-base"
           onClick={() => {
             m.reset()
             setUsePassword(true)
           }}
         >
           Use a password instead
-        </button>
+        </Button>
       )}
-      <p className="text-sm text-gray-600 dark:text-gray-300">
-        Already have an account?{' '}
-        <Link to="/login" className={link}>
-          Sign in
-        </Link>
-      </p>
     </AuthCard>
   )
 }

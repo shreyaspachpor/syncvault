@@ -444,7 +444,7 @@ A vault is a namespace marked `encrypted`: the server stores only ciphertext and
 
 ## Quality targets, testing and observability
 
-Correctness comes before speed: the deterministic simulator must pass before any performance work, and every number in the README comes from a script in `make bench`.
+Correctness comes before speed: the deterministic simulator must pass before any performance work, and every number in the README and `docs/development.md` comes from `make bench` or `make load`.
 
 ### Targets
 
@@ -488,7 +488,7 @@ The simulator runs the real sync engine and server logic inside one process, wit
 
 - `golangci-lint`, ESLint and Prettier must pass; `go test -race` in CI.
 - Conventional Commits; one ADR in `docs/adr/` for every significant decision.
-- README sections: what it is, a demo GIF, architecture diagram, how to run, benchmarks with real numbers, and a design decisions summary.
+- README sections: what the product is, a demo GIF, features and how it works. Running, testing and benchmark numbers live in `docs/development.md`; deployment in `docs/operations.md`; decisions in `docs/adr/`.
 
 ## Checkpoints
 
@@ -571,7 +571,7 @@ Build in this order. A checkpoint is done only when every box below it is ticked
 - [ ] `docker-compose.prod.yml` with Caddy and HTTPS on a real domain, on one VM
 - [ ] Nightly Postgres backup and a tested restore
 - [ ] Desktop client release binaries for 3 platforms attached to a GitHub release
-- [ ] README with demo GIF, architecture diagram, benchmarks and the live link
+- [ ] README with demo GIF, architecture diagram and the live link
 
 ### CP11 — End-to-end encrypted vaults
 

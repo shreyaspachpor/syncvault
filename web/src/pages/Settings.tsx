@@ -12,7 +12,7 @@ import {
 } from '../api'
 import { fmtBytes } from '../format'
 import { Button } from '../components/button'
-import { PageHeader, Progress, SuccessTick } from '../components/feedback'
+import { Blocks, PageHeader, SuccessTick } from '../components/feedback'
 import { Skeleton } from '../components/list'
 import { SegmentedGroup, SegmentRadio } from '../components/segmented'
 import { ErrorText, Field } from '../ui'
@@ -67,7 +67,7 @@ function Storage() {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
         <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-2.5 w-full rounded-full" />
+        <Skeleton className="h-4 w-full" />
         <Skeleton className="h-16 w-full" />
       </div>
     )
@@ -82,11 +82,11 @@ function Storage() {
         <p className="text-sm tabular-nums">
           {fmtBytes(used)} of {fmtBytes(quota)} used
         </p>
-        <Progress
+        <Blocks
           label="Storage used"
           value={used}
           max={quota || 1}
-          className="h-2.5"
+          className="gap-1 text-primary *:size-4 dark:text-marigold"
         />
       </div>
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 text-sm tabular-nums sm:grid-cols-[auto_auto] sm:justify-start">
