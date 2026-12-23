@@ -45,6 +45,7 @@ var (
 		syncvaultv1connect.AuthServiceFinishPasskeyLoginProcedure: true,
 		syncvaultv1connect.AuthServiceRefreshProcedure:            true,
 		syncvaultv1connect.AuthServiceLogoutProcedure:             true,
+		syncvaultv1connect.AuthServiceStartDemoProcedure:          true,
 	}
 	// Optional: authenticated means "add a passkey to my account", anonymous means passkey sign-up.
 	optional = map[string]bool{
@@ -76,9 +77,12 @@ func (i *Interceptor) authenticate(ctx context.Context, procedure string, h http
 	if !ok {
 		return ctx, unauthenticated("missing bearer token")
 	}
-	uid, did, err := i.tokens.Verify(token)
+	uid, did, demo, err := i.tokens.Verify(token)
 	if err != nil {
 		return ctx, unauthenticated("invalid or expired access token")
+	}
+	if demo && !demoReads[procedure] {
+		return ctx, connect.NewError(connect.CodePermissionDenied, errors.New("the demo is look-only"))
 	}
 	var id Identity
 	if id.UserID.Scan(uid) != nil || id.DeviceID.Scan(did) != nil {

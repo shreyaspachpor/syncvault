@@ -8,7 +8,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { clearSession, devices, errorText, queryClient } from '../api'
+import { clearSession, devices, errorText, queryClient, useDemo } from '../api'
 import type { Device } from '../gen/syncvault/v1/device_pb'
 import { Button } from '../components/button'
 import { Badge, PageHeader } from '../components/feedback'
@@ -35,6 +35,7 @@ const kindIcon: Record<string, LucideIcon> = {
 }
 
 export default function Devices() {
+  const demo = useDemo()
   const list = useQuery({
     queryKey: ['devices'],
     queryFn: async () => (await devices.listDevices({})).devices,
@@ -139,31 +140,33 @@ export default function Devices() {
                           ` · last seen ${ago(timestampDate(d.lastSeenAt))}`}
                       </p>
                     </div>
-                    <div className="ml-auto flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Rename ${d.name}`}
-                        onClick={() => {
-                          rename.reset()
-                          setEditing({ id: d.id, name: d.name })
-                        }}
-                      >
-                        Rename
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-red-700 hover:bg-red-600/10 hover:text-red-700 dark:text-red-400 dark:hover:text-red-400"
-                        aria-label={`Revoke ${d.name}`}
-                        onClick={() => {
-                          revoke.reset()
-                          setTarget(d)
-                        }}
-                      >
-                        Revoke
-                      </Button>
-                    </div>
+                    {!demo && (
+                      <div className="ml-auto flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Rename ${d.name}`}
+                          onClick={() => {
+                            rename.reset()
+                            setEditing({ id: d.id, name: d.name })
+                          }}
+                        >
+                          Rename
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-red-700 hover:bg-red-600/10 hover:text-red-700 dark:text-red-400 dark:hover:text-red-400"
+                          aria-label={`Revoke ${d.name}`}
+                          onClick={() => {
+                            revoke.reset()
+                            setTarget(d)
+                          }}
+                        >
+                          Revoke
+                        </Button>
+                      </div>
+                    )}
                   </>
                 )}
               </li>

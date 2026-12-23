@@ -2,7 +2,7 @@
 
 SyncVault keeps your files in sync across your devices. Put files in a folder on your computer and they appear on your other computers and in your browser, where you can share them, restore old versions and lock private ones in an encrypted vault.
 
-**[Try the live demo](https://vaultzen.duckdns.org)** (it is a demo, so please don't store anything important there)
+**[Try the live demo](https://vaultzen.duckdns.org)** and choose "Explore the demo" to look around without an account. If you sign up, please don't store anything important there.
 
 <img src="docs/media/demo.webp" alt="Demo: a file put into the home page window arrives on the phone, a new account is created, files are uploaded and shown as a list and a grid, and one is shared with a password-protected link that a visitor unlocks" width="100%">
 

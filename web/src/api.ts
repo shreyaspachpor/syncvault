@@ -24,8 +24,9 @@ let accessToken: string | undefined
 let accessExpiresAt = 0
 
 type SessionState =
-  | { status: 'loading' | 'signedOut' }
-  | { status: 'signedIn'; userId: string; deviceId: string }
+  // `to` is where the signed-out app should land instead of /login (leaving the demo).
+  | { status: 'loading' | 'signedOut'; to?: string }
+  | { status: 'signedIn'; userId: string; deviceId: string; demo: boolean }
 let state: SessionState = { status: 'loading' }
 const listeners = new Set<() => void>()
 function setState(s: SessionState) {
@@ -45,6 +46,15 @@ export function useSession() {
   )
 }
 
+/** Whether this tab is in the look-only demo. */
+export function useDemo() {
+  const s = useSession()
+  return s.status === 'signedIn' && s.demo
+}
+
+// Marks this tab (only) as a demo, so a reload stays in it.
+const DEMO = 'sv.demo'
+
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1 } },
 })
@@ -56,6 +66,7 @@ const authFree = new Set([
   'FinishPasskeyLogin',
   'Refresh',
   'Logout',
+  'StartDemo',
 ])
 // Passkey registration is unauthenticated for sign-up, authenticated for adding a passkey.
 const authOptional = new Set([
@@ -114,33 +125,58 @@ function setSession(s: Session | undefined) {
   accessExpiresAt = s.accessExpiresAt
     ? timestampDate(s.accessExpiresAt).getTime()
     : 0
-  localStorage.setItem('sv.device_id', s.deviceId)
-  setState({ status: 'signedIn', userId: s.userId, deviceId: s.deviceId })
+  const demo = sessionStorage.getItem(DEMO) !== null
+  // The demo's shared device must not replace this browser's own.
+  if (!demo) localStorage.setItem('sv.device_id', s.deviceId)
+  setState({
+    status: 'signedIn',
+    userId: s.userId,
+    deviceId: s.deviceId,
+    demo,
+  })
 }
 
 /** Call after a successful sign-in; password sign-ins get offered a passkey. */
 export function signedIn(s: Session | undefined, viaPassword = false) {
+  sessionStorage.removeItem(DEMO)
   if (viaPassword) sessionStorage.setItem('sv.offer_passkey', '1')
   setSession(s)
 }
 
-export function clearSession(forgetDevice = false) {
+export async function startDemo() {
+  const { session } = await auth.startDemo({})
+  sessionStorage.setItem(DEMO, '1')
+  setSession(session)
+}
+
+export function clearSession(forgetDevice = false, to?: string) {
   accessToken = undefined
   accessExpiresAt = 0
   if (forgetDevice) localStorage.removeItem('sv.device_id')
   sessionStorage.removeItem('sv.offer_passkey')
+  sessionStorage.removeItem(DEMO)
   sessionStorage.removeItem('sv.e2ee.private-key') // see src/crypto/keys.ts
   sessionClearHooks.forEach((h) => h())
   queryClient.clear()
-  setState({ status: 'signedOut' })
+  setState({ status: 'signedOut', to })
 }
 
 let inflight: Promise<void> | null = null
 /** Rotates the refresh cookie. Serialised across tabs: reusing a rotated token revokes the whole family. */
 export function refresh(): Promise<void> {
   const run = async () => setSession((await auth.refresh({})).session)
+  // A demo has no refresh cookie (Refresh would pick up another tab's real one) and nothing to serialise.
+  const demo = async () => {
+    const { session } = await auth.startDemo({})
+    // Not if the visitor left while we were asking.
+    if (sessionStorage.getItem(DEMO) !== null) setSession(session)
+  }
   inflight ??= (
-    navigator.locks ? navigator.locks.request('sv-refresh', run) : run()
+    sessionStorage.getItem(DEMO) !== null
+      ? demo()
+      : navigator.locks
+        ? navigator.locks.request('sv-refresh', run)
+        : run()
   )
     .catch((e: unknown) => {
       clearSession()
@@ -155,6 +191,11 @@ export function refresh(): Promise<void> {
 /** Restores the session from the refresh cookie on page load. */
 export function restore() {
   refresh().catch(() => {})
+}
+
+/** Leaves the demo without Logout, which would clear the cookie of a real session in another tab. */
+export function leaveDemo(to: '/home' | '/signup') {
+  clearSession(false, to)
 }
 
 export async function signOut() {

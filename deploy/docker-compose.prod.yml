@@ -54,6 +54,7 @@ services:
       TRUSTED_PROXY: caddy
       MAX_ACCOUNTS: ${MAX_ACCOUNTS:-0}
       SIGNUP_LIMIT_PER_HOUR: ${SIGNUP_LIMIT_PER_HOUR:-0}
+      DEMO_EMAIL: ${DEMO_EMAIL:-}
       RETENTION_INTERVAL: ${RETENTION_INTERVAL:-1h}
     depends_on:
       postgres: { condition: service_healthy }

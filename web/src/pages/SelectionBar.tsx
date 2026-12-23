@@ -37,25 +37,27 @@ export default function SelectionBar({
         >
           <X aria-hidden="true" />
         </Button>
-        <SegmentedGroup
-          label="Actions"
-          className={`divide-x-0 border-0 md:order-none md:w-auto ${icons ? 'order-last w-full' : ''}`}
-        >
-          {main.map(({ key, label, icon: Icon, run, busy }) => (
-            <Segment
-              key={key}
-              title={label}
-              disabled={busy}
-              className={`rounded-lg text-white hover:bg-white/15 dark:text-white ${icons ? 'max-md:flex-1' : ''}`}
-              onClick={run}
-            >
-              <Icon aria-hidden="true" />
-              <span className={icons ? 'max-md:sr-only' : undefined}>
-                {label}
-              </span>
-            </Segment>
-          ))}
-        </SegmentedGroup>
+        {main.length > 0 && (
+          <SegmentedGroup
+            label="Actions"
+            className={`divide-x-0 border-0 md:order-none md:w-auto ${icons ? 'order-last w-full' : ''}`}
+          >
+            {main.map(({ key, label, icon: Icon, run, busy }) => (
+              <Segment
+                key={key}
+                title={label}
+                disabled={busy}
+                className={`rounded-lg text-white hover:bg-white/15 dark:text-white ${icons ? 'max-md:flex-1' : ''}`}
+                onClick={run}
+              >
+                <Icon aria-hidden="true" />
+                <span className={icons ? 'max-md:sr-only' : undefined}>
+                  {label}
+                </span>
+              </Segment>
+            ))}
+          </SegmentedGroup>
+        )}
         {del && (
           <Button
             variant="ghost"

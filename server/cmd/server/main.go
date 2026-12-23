@@ -129,6 +129,7 @@ func newHandler(log *slog.Logger, pool *pgxpool.Pool, vk *realtime.Valkey, blob 
 		authSvc.Quota = cfg.QuotaBytesDefault
 	}
 	authSvc.TrustedProxy, authSvc.MaxAccounts, authSvc.SignupLimitPerHour = cfg.TrustedProxy, cfg.MaxAccounts, cfg.SignupLimitPerHour
+	authSvc.DemoEmail = cfg.DemoEmail
 	authPath, authH := syncvaultv1connect.NewAuthServiceHandler(authSvc, opts)
 	devPath, devH := syncvaultv1connect.NewDeviceServiceHandler(devices.NewService(pool, tokens, vk, log), opts)
 	filePath, fileH := syncvaultv1connect.NewFileServiceHandler(files.NewService(pool, blob, vk, log), opts)

@@ -979,6 +979,95 @@ func (*LogoutResponse) Descriptor() ([]byte, []int) {
 	return file_syncvault_v1_auth_proto_rawDescGZIP(), []int{17}
 }
 
+type StartDemoRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only ask whether there is a demo; the response then has no session.
+	CheckOnly     bool `protobuf:"varint,1,opt,name=check_only,json=checkOnly,proto3" json:"check_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartDemoRequest) Reset() {
+	*x = StartDemoRequest{}
+	mi := &file_syncvault_v1_auth_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartDemoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartDemoRequest) ProtoMessage() {}
+
+func (x *StartDemoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_auth_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartDemoRequest.ProtoReflect.Descriptor instead.
+func (*StartDemoRequest) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_auth_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *StartDemoRequest) GetCheckOnly() bool {
+	if x != nil {
+		return x.CheckOnly
+	}
+	return false
+}
+
+type StartDemoResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       *Session               `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartDemoResponse) Reset() {
+	*x = StartDemoResponse{}
+	mi := &file_syncvault_v1_auth_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartDemoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartDemoResponse) ProtoMessage() {}
+
+func (x *StartDemoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_syncvault_v1_auth_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartDemoResponse.ProtoReflect.Descriptor instead.
+func (*StartDemoResponse) Descriptor() ([]byte, []int) {
+	return file_syncvault_v1_auth_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *StartDemoResponse) GetSession() *Session {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
 var File_syncvault_v1_auth_proto protoreflect.FileDescriptor
 
 const file_syncvault_v1_auth_proto_rawDesc = "" +
@@ -1039,7 +1128,12 @@ const file_syncvault_v1_auth_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\v2\x15.syncvault.v1.SessionR\asession\"4\n" +
 	"\rLogoutRequest\x12#\n" +
 	"\rrefresh_token\x18\x01 \x01(\tR\frefreshToken\"\x10\n" +
-	"\x0eLogoutResponse2\xef\x05\n" +
+	"\x0eLogoutResponse\"1\n" +
+	"\x10StartDemoRequest\x12\x1d\n" +
+	"\n" +
+	"check_only\x18\x01 \x01(\bR\tcheckOnly\"D\n" +
+	"\x11StartDemoResponse\x12/\n" +
+	"\asession\x18\x01 \x01(\v2\x15.syncvault.v1.SessionR\asession2\xbd\x06\n" +
 	"\vAuthService\x12I\n" +
 	"\bRegister\x12\x1d.syncvault.v1.RegisterRequest\x1a\x1e.syncvault.v1.RegisterResponse\x12@\n" +
 	"\x05Login\x12\x1a.syncvault.v1.LoginRequest\x1a\x1b.syncvault.v1.LoginResponse\x12y\n" +
@@ -1048,7 +1142,8 @@ const file_syncvault_v1_auth_proto_rawDesc = "" +
 	"\x11BeginPasskeyLogin\x12&.syncvault.v1.BeginPasskeyLoginRequest\x1a'.syncvault.v1.BeginPasskeyLoginResponse\x12g\n" +
 	"\x12FinishPasskeyLogin\x12'.syncvault.v1.FinishPasskeyLoginRequest\x1a(.syncvault.v1.FinishPasskeyLoginResponse\x12F\n" +
 	"\aRefresh\x12\x1c.syncvault.v1.RefreshRequest\x1a\x1d.syncvault.v1.RefreshResponse\x12C\n" +
-	"\x06Logout\x12\x1b.syncvault.v1.LogoutRequest\x1a\x1c.syncvault.v1.LogoutResponseB\xba\x01\n" +
+	"\x06Logout\x12\x1b.syncvault.v1.LogoutRequest\x1a\x1c.syncvault.v1.LogoutResponse\x12L\n" +
+	"\tStartDemo\x12\x1e.syncvault.v1.StartDemoRequest\x1a\x1f.syncvault.v1.StartDemoResponseB\xba\x01\n" +
 	"\x10com.syncvault.v1B\tAuthProtoP\x01ZJgithub.com/shreyaspachpor/syncvault/pkg/proto/gen/syncvault/v1;syncvaultv1\xa2\x02\x03SXX\xaa\x02\fSyncvault.V1\xca\x02\fSyncvault\\V1\xe2\x02\x18Syncvault\\V1\\GPBMetadata\xea\x02\rSyncvault::V1b\x06proto3"
 
 var (
@@ -1063,7 +1158,7 @@ func file_syncvault_v1_auth_proto_rawDescGZIP() []byte {
 	return file_syncvault_v1_auth_proto_rawDescData
 }
 
-var file_syncvault_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_syncvault_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_syncvault_v1_auth_proto_goTypes = []any{
 	(*DeviceInfo)(nil),                        // 0: syncvault.v1.DeviceInfo
 	(*Session)(nil),                           // 1: syncvault.v1.Session
@@ -1083,10 +1178,12 @@ var file_syncvault_v1_auth_proto_goTypes = []any{
 	(*RefreshResponse)(nil),                   // 15: syncvault.v1.RefreshResponse
 	(*LogoutRequest)(nil),                     // 16: syncvault.v1.LogoutRequest
 	(*LogoutResponse)(nil),                    // 17: syncvault.v1.LogoutResponse
-	(*timestamppb.Timestamp)(nil),             // 18: google.protobuf.Timestamp
+	(*StartDemoRequest)(nil),                  // 18: syncvault.v1.StartDemoRequest
+	(*StartDemoResponse)(nil),                 // 19: syncvault.v1.StartDemoResponse
+	(*timestamppb.Timestamp)(nil),             // 20: google.protobuf.Timestamp
 }
 var file_syncvault_v1_auth_proto_depIdxs = []int32{
-	18, // 0: syncvault.v1.Session.access_expires_at:type_name -> google.protobuf.Timestamp
+	20, // 0: syncvault.v1.Session.access_expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 1: syncvault.v1.RegisterRequest.device:type_name -> syncvault.v1.DeviceInfo
 	1,  // 2: syncvault.v1.RegisterResponse.session:type_name -> syncvault.v1.Session
 	0,  // 3: syncvault.v1.LoginRequest.device:type_name -> syncvault.v1.DeviceInfo
@@ -1096,27 +1193,30 @@ var file_syncvault_v1_auth_proto_depIdxs = []int32{
 	0,  // 7: syncvault.v1.FinishPasskeyLoginRequest.device:type_name -> syncvault.v1.DeviceInfo
 	1,  // 8: syncvault.v1.FinishPasskeyLoginResponse.session:type_name -> syncvault.v1.Session
 	1,  // 9: syncvault.v1.RefreshResponse.session:type_name -> syncvault.v1.Session
-	2,  // 10: syncvault.v1.AuthService.Register:input_type -> syncvault.v1.RegisterRequest
-	4,  // 11: syncvault.v1.AuthService.Login:input_type -> syncvault.v1.LoginRequest
-	6,  // 12: syncvault.v1.AuthService.BeginPasskeyRegistration:input_type -> syncvault.v1.BeginPasskeyRegistrationRequest
-	8,  // 13: syncvault.v1.AuthService.FinishPasskeyRegistration:input_type -> syncvault.v1.FinishPasskeyRegistrationRequest
-	10, // 14: syncvault.v1.AuthService.BeginPasskeyLogin:input_type -> syncvault.v1.BeginPasskeyLoginRequest
-	12, // 15: syncvault.v1.AuthService.FinishPasskeyLogin:input_type -> syncvault.v1.FinishPasskeyLoginRequest
-	14, // 16: syncvault.v1.AuthService.Refresh:input_type -> syncvault.v1.RefreshRequest
-	16, // 17: syncvault.v1.AuthService.Logout:input_type -> syncvault.v1.LogoutRequest
-	3,  // 18: syncvault.v1.AuthService.Register:output_type -> syncvault.v1.RegisterResponse
-	5,  // 19: syncvault.v1.AuthService.Login:output_type -> syncvault.v1.LoginResponse
-	7,  // 20: syncvault.v1.AuthService.BeginPasskeyRegistration:output_type -> syncvault.v1.BeginPasskeyRegistrationResponse
-	9,  // 21: syncvault.v1.AuthService.FinishPasskeyRegistration:output_type -> syncvault.v1.FinishPasskeyRegistrationResponse
-	11, // 22: syncvault.v1.AuthService.BeginPasskeyLogin:output_type -> syncvault.v1.BeginPasskeyLoginResponse
-	13, // 23: syncvault.v1.AuthService.FinishPasskeyLogin:output_type -> syncvault.v1.FinishPasskeyLoginResponse
-	15, // 24: syncvault.v1.AuthService.Refresh:output_type -> syncvault.v1.RefreshResponse
-	17, // 25: syncvault.v1.AuthService.Logout:output_type -> syncvault.v1.LogoutResponse
-	18, // [18:26] is the sub-list for method output_type
-	10, // [10:18] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 10: syncvault.v1.StartDemoResponse.session:type_name -> syncvault.v1.Session
+	2,  // 11: syncvault.v1.AuthService.Register:input_type -> syncvault.v1.RegisterRequest
+	4,  // 12: syncvault.v1.AuthService.Login:input_type -> syncvault.v1.LoginRequest
+	6,  // 13: syncvault.v1.AuthService.BeginPasskeyRegistration:input_type -> syncvault.v1.BeginPasskeyRegistrationRequest
+	8,  // 14: syncvault.v1.AuthService.FinishPasskeyRegistration:input_type -> syncvault.v1.FinishPasskeyRegistrationRequest
+	10, // 15: syncvault.v1.AuthService.BeginPasskeyLogin:input_type -> syncvault.v1.BeginPasskeyLoginRequest
+	12, // 16: syncvault.v1.AuthService.FinishPasskeyLogin:input_type -> syncvault.v1.FinishPasskeyLoginRequest
+	14, // 17: syncvault.v1.AuthService.Refresh:input_type -> syncvault.v1.RefreshRequest
+	16, // 18: syncvault.v1.AuthService.Logout:input_type -> syncvault.v1.LogoutRequest
+	18, // 19: syncvault.v1.AuthService.StartDemo:input_type -> syncvault.v1.StartDemoRequest
+	3,  // 20: syncvault.v1.AuthService.Register:output_type -> syncvault.v1.RegisterResponse
+	5,  // 21: syncvault.v1.AuthService.Login:output_type -> syncvault.v1.LoginResponse
+	7,  // 22: syncvault.v1.AuthService.BeginPasskeyRegistration:output_type -> syncvault.v1.BeginPasskeyRegistrationResponse
+	9,  // 23: syncvault.v1.AuthService.FinishPasskeyRegistration:output_type -> syncvault.v1.FinishPasskeyRegistrationResponse
+	11, // 24: syncvault.v1.AuthService.BeginPasskeyLogin:output_type -> syncvault.v1.BeginPasskeyLoginResponse
+	13, // 25: syncvault.v1.AuthService.FinishPasskeyLogin:output_type -> syncvault.v1.FinishPasskeyLoginResponse
+	15, // 26: syncvault.v1.AuthService.Refresh:output_type -> syncvault.v1.RefreshResponse
+	17, // 27: syncvault.v1.AuthService.Logout:output_type -> syncvault.v1.LogoutResponse
+	19, // 28: syncvault.v1.AuthService.StartDemo:output_type -> syncvault.v1.StartDemoResponse
+	20, // [20:29] is the sub-list for method output_type
+	11, // [11:20] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_syncvault_v1_auth_proto_init() }
@@ -1130,7 +1230,7 @@ func file_syncvault_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_syncvault_v1_auth_proto_rawDesc), len(file_syncvault_v1_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -32,6 +32,8 @@ type Config struct {
 	TrustedProxy string
 	// MaxAccounts caps total accounts and SignupLimitPerHour caps sign-ups per client IP per hour (0 = no limit).
 	MaxAccounts, SignupLimitPerHour int
+	// DemoEmail is the account StartDemo opens read-only for anyone ("" = no demo).
+	DemoEmail string
 	// RetentionInterval is how often the trash and version retention job runs.
 	RetentionInterval time.Duration
 	// GC timings (see .env.example): grace and orphan age, and how often each job runs.
@@ -72,6 +74,7 @@ func Load() (Config, error) {
 		S3Bucket:    opt("S3_BUCKET", "syncvault-chunks"),
 		JWTSecret:   []byte(req("JWT_SECRET")),
 		WebOrigin:   req("WEB_ORIGIN"),
+		DemoEmail:   os.Getenv("DEMO_EMAIL"),
 	}
 	if len(missing) > 0 {
 		return Config{}, fmt.Errorf("missing required environment variables: %v", missing)

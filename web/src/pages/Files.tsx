@@ -19,7 +19,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { errorText, files, sharedQuery } from '../api'
+import { errorText, files, sharedQuery, useDemo } from '../api'
 import { Button } from '../components/button'
 import { FileTile } from '../components/file-icon'
 import { Segment, SegmentedGroup } from '../components/segmented'
@@ -148,7 +148,8 @@ export default function Files() {
   })
   const ns = mount?.namespaceId ?? q.data?.path.at(-1)?.namespaceId ?? ''
   const share = ns ? shares.find((s) => s.namespaceId === ns) : undefined
-  const readOnly = share?.role === 'viewer'
+  const demo = useDemo()
+  const readOnly = demo || share?.role === 'viewer'
   // Until a folder has loaded, its namespace (and so whether it is a vault) is unknown: nothing may be added yet.
   const ready = !folderId || !!q.data
   const unlocked = useUnlocked()
@@ -209,8 +210,10 @@ export default function Files() {
       }
     }
     const drop = (e: DragEvent) => {
-      if (!e.dataTransfer || readOnly) return
-      e.preventDefault()
+      if (!e.dataTransfer) return
+      // Also when nothing may be added, or the browser opens the dropped file instead of this page.
+      if (hasFiles(e)) e.preventDefault()
+      if (readOnly) return
       depth = 0
       setDragging(false)
       if (!ready) {
@@ -296,6 +299,7 @@ export default function Files() {
     shares,
     share,
     readOnly,
+    demo,
     open: setDialog,
     download: (id) => download.mutate(id),
     downloading: download.isPending,
@@ -399,7 +403,7 @@ export default function Files() {
             Upload
           </Button>
         )}
-        {ready && (
+        {ready && !readOnly && (
           <input
             ref={fileInput}
             type="file"
@@ -443,7 +447,7 @@ export default function Files() {
             New folder
           </Button>
         )}
-        {!ns && !folderId && (
+        {!demo && !ns && !folderId && (
           <Button
             variant="outline"
             className="max-md:px-3"
@@ -529,7 +533,7 @@ export default function Files() {
           </p>
         </div>
       )}
-      <ResumeUploads />
+      {!demo && <ResumeUploads />}
       <UploadPanel />
       <ErrorText>
         {(q.error && errorText(q.error)) ||

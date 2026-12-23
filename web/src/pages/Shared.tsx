@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { Link } from 'react-router'
-import { errorText, queryClient, sharedQuery, shares } from '../api'
+import { errorText, queryClient, sharedQuery, shares, useDemo } from '../api'
 import { Button } from '../components/button'
 import { Badge, EmptyState, PageHeader } from '../components/feedback'
 import { FileTile } from '../components/file-icon'
@@ -10,6 +10,7 @@ import { ErrorText } from '../ui'
 
 /** Folders other people shared with the caller. */
 export default function Shared() {
+  const demo = useDemo()
   const q = useQuery(sharedQuery)
   const leave = useMutation({
     mutationFn: (namespaceId: string) => shares.leaveShare({ namespaceId }),
@@ -64,14 +65,16 @@ export default function Shared() {
                 </span>
               </span>
               <Badge className="capitalize">{f.role}</Badge>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={leave.isPending}
-                onClick={() => leave.mutate(f.namespaceId)}
-              >
-                Leave
-              </Button>
+              {!demo && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={leave.isPending}
+                  onClick={() => leave.mutate(f.namespaceId)}
+                >
+                  Leave
+                </Button>
+              )}
             </li>
           ))}
         </List>

@@ -78,6 +78,7 @@ jobs:
       WEB_ORIGIN: http://localhost:5173
       S3_PUBLIC_ENDPOINT: http://localhost:5173
       LOGIN_RATE_LIMIT_PER_MINUTE: "1000"
+      DEMO_EMAIL: demo@example.com
       TINYGO_VERSION: 0.45.0
       BINARYEN_VERSION: version_134.a
     steps:

@@ -23,6 +23,10 @@ service AuthService {
   rpc Refresh(RefreshRequest) returns (RefreshResponse);
   // Revokes the presented refresh token's family and clears the web cookie.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // Opens the shared demo account (DEMO_EMAIL) without signing in. The session can only read: the server refuses every
+  // call that is not on its read list. It has no refresh token; call StartDemo again when it expires.
+  // NOT_FOUND when the server has no demo.
+  rpc StartDemo(StartDemoRequest) returns (StartDemoResponse);
 }
 
 // DeviceInfo describes the device a session is created for.
@@ -127,3 +131,12 @@ message LogoutRequest {
 }
 
 message LogoutResponse {}
+
+message StartDemoRequest {
+  // Only ask whether there is a demo; the response then has no session.
+  bool check_only = 1;
+}
+
+message StartDemoResponse {
+  Session session = 1;
+}

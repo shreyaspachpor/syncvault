@@ -33,6 +33,8 @@ type Service struct {
 	// TrustedProxy, MaxAccounts and SignupLimitPerHour are TRUSTED_PROXY, MAX_ACCOUNTS and SIGNUP_LIMIT_PER_HOUR.
 	TrustedProxy                    string
 	MaxAccounts, SignupLimitPerHour int
+	// DemoEmail is DEMO_EMAIL.
+	DemoEmail string
 }
 
 // clientIP is the visitor's IP behind the trusted proxy.
