@@ -478,3 +478,9 @@ Chunking throughput (FastCDC + BLAKE3, one core): ~750–1000 MiB/s (target ≥ 
 - Upload progress and storage are drawn as blocks. Rows glide when the list changes, up to 100 entries. All motion stops under reduced motion.
 - New dependency: `motion` (MIT). New self-hosted heading font: Bricolage Grotesque (OFL).
 - Known gaps: not tried in Safari or with a screen reader.
+
+## Look-only demo (2026-12-23)
+
+- "Explore the demo" on the home page opens the real app on a shared account, without signing up (ADR 0013). It shows only where the server has `DEMO_EMAIL`.
+- The web app hides every action the demo would refuse. The demo stays in its own tab: it never reads, replaces or clears a real session's cookie.
+- `web/scripts/seed-demo.mjs` fills the account with sample files and can be run again. Files in the trash go after 30 days, so run it again to bring them back.

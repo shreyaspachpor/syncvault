@@ -9,6 +9,7 @@ import {
   errorText,
   getPasskey,
   passkeysSupported,
+  useDemo,
 } from '../api'
 import { fmtBytes } from '../format'
 import { Button } from '../components/button'
@@ -255,6 +256,7 @@ function DeleteAccount() {
 }
 
 export default function Settings() {
+  const demo = useDemo()
   const passkey = useMutation({ mutationFn: addPasskey })
   return (
     <div>
@@ -270,41 +272,50 @@ export default function Settings() {
         >
           <Appearance />
         </Section>
-        <Section id="profile" title="Profile">
-          <Profile />
-        </Section>
-        {passkeysSupported && (
-          <Section
-            id="passkeys"
-            title="Passkeys"
-            description="Sign in with your fingerprint, face or device PIN."
-          >
-            <div className="flex items-center gap-3">
-              <Button
-                variant="outline"
-                disabled={passkey.isPending}
-                onClick={() => passkey.mutate()}
+        {/* Account changes: the demo refuses them all. */}
+        {!demo && (
+          <>
+            <Section id="profile" title="Profile">
+              <Profile />
+            </Section>
+            {passkeysSupported && (
+              <Section
+                id="passkeys"
+                title="Passkeys"
+                description="Sign in with your fingerprint, face or device PIN."
               >
-                {passkey.isPending ? 'Waiting for passkey…' : 'Add a passkey'}
-              </Button>
-              {passkey.isSuccess && (
-                <span role="status" className={saved}>
-                  <SuccessTick className={tick} />
-                  Passkey added.
-                </span>
-              )}
-            </div>
-            <div className="-my-2">
-              <ErrorText>{passkey.error && errorText(passkey.error)}</ErrorText>
-            </div>
-          </Section>
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="outline"
+                    disabled={passkey.isPending}
+                    onClick={() => passkey.mutate()}
+                  >
+                    {passkey.isPending
+                      ? 'Waiting for passkey…'
+                      : 'Add a passkey'}
+                  </Button>
+                  {passkey.isSuccess && (
+                    <span role="status" className={saved}>
+                      <SuccessTick className={tick} />
+                      Passkey added.
+                    </span>
+                  )}
+                </div>
+                <div className="-my-2">
+                  <ErrorText>
+                    {passkey.error && errorText(passkey.error)}
+                  </ErrorText>
+                </div>
+              </Section>
+            )}
+            <Section id="encryption" title="Encryption">
+              <Encryption />
+            </Section>
+            <Section id="danger-zone" title="Delete account">
+              <DeleteAccount />
+            </Section>
+          </>
         )}
-        <Section id="encryption" title="Encryption">
-          <Encryption />
-        </Section>
-        <Section id="danger-zone" title="Delete account">
-          <DeleteAccount />
-        </Section>
       </div>
     </div>
   )

@@ -37,6 +37,7 @@ export type ActionContext = {
   shares: SharedFolder[]
   share?: SharedFolder
   readOnly: boolean
+  demo: boolean
   open: (d: Dialog) => void
   download: (id: string) => void
   downloading: boolean
@@ -53,6 +54,7 @@ export function fileActions(items: FileInfo[], c: ActionContext): FileAction[] {
   const list: (FileAction | false)[] = [
     single &&
       one.isDir &&
+      !c.demo &&
       (!c.ns || !!mountOf) && {
         key: 'share',
         label: 'Share',

@@ -30,8 +30,10 @@ import {
   account,
   addPasskey,
   errorText,
+  leaveDemo,
   passkeysSupported,
   signOut,
+  useDemo,
   useSession,
 } from './api'
 import { startLive, useLiveStatus } from './live'
@@ -61,13 +63,22 @@ function Loading() {
 }
 
 function RequireAuth() {
-  const { status } = useSession()
+  const session = useSession()
+  const { status } = session
   const location = useLocation()
   // Signing out or being revoked goes to /login; only a fresh visitor sees the home page.
   const [hadSession, setHadSession] = useState(false)
   if (status === 'signedIn' && !hadSession) setHadSession(true)
   if (status === 'loading') return <Loading />
-  if (status === 'signedIn') return <Outlet />
+  // Approving a device is a change, so the demo has no page for it.
+  if (session.status === 'signedIn')
+    return session.demo && location.pathname === '/link-device' ? (
+      <Navigate to="/" replace />
+    ) : (
+      <Outlet />
+    )
+  if (session.status === 'signedOut' && session.to)
+    return <Navigate to={session.to} replace />
   if (location.pathname === '/' && !hadSession)
     return <Navigate to="/home" replace />
   // Come back here after signing in (e.g. /link-device opened by the desktop app).
@@ -272,11 +283,31 @@ function useDesktop() {
   )
 }
 
+function DemoBar() {
+  return (
+    <div className="-mx-4 -mt-6 mb-6 flex items-center justify-between gap-3 bg-marigold px-4 py-2 text-on-tile md:-mx-8 md:-mt-8 md:px-8">
+      <p className="text-[13px] font-medium sm:text-sm">
+        You are looking around a demo. Nothing here can be changed.
+      </p>
+      <Button
+        size="sm"
+        className="bg-on-tile text-white hover:bg-on-tile/85 focus-visible:outline-on-tile"
+        onClick={() => leaveDemo('/signup')}
+      >
+        Create an account
+      </Button>
+    </div>
+  )
+}
+
 function Shell() {
+  const demo = useDemo()
+  const signOutLabel = demo ? 'Leave demo' : 'Sign out'
   const [signingOut, setSigningOut] = useState(false)
   const desktop = useDesktop()
   useEffect(() => startLive(), [])
   const out = () => {
+    if (demo) return leaveDemo('/home')
     setSigningOut(true)
     signOut()
   }
@@ -300,7 +331,7 @@ function Shell() {
               onClick={out}
             >
               <LogOut aria-hidden="true" />
-              Sign out
+              {signOutLabel}
             </Button>
           </div>
         </div>
@@ -313,8 +344,8 @@ function Shell() {
             variant="ghost"
             size="icon"
             className="hover:bg-sidebar-hover hover:text-white focus-visible:outline-marigold"
-            aria-label="Sign out"
-            title="Sign out"
+            aria-label={signOutLabel}
+            title={signOutLabel}
             disabled={signingOut}
             onClick={out}
           >
@@ -323,7 +354,7 @@ function Shell() {
         </div>
       </header>
       <main className="min-w-0 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-8">
-        <AddPasskeyPrompt />
+        {demo ? <DemoBar /> : <AddPasskeyPrompt />}
         <Outlet />
       </main>
       <Nav bar />

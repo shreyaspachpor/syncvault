@@ -2,7 +2,7 @@ import { timestampDate } from '@bufbuild/protobuf/wkt'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Trash2, Undo2 } from 'lucide-react'
 import { useState } from 'react'
-import { errorText, files, queryClient } from '../api'
+import { errorText, files, queryClient, useDemo } from '../api'
 import type { TrashItem } from '../gen/syncvault/v1/files_pb'
 import { Button } from '../components/button'
 import { EmptyState, PageHeader, SuccessTick } from '../components/feedback'
@@ -27,6 +27,7 @@ const refreshAll = () => {
 }
 
 export default function Trash() {
+  const demo = useDemo()
   const q = useQuery({
     queryKey: ['trash'],
     queryFn: () => files.listTrash({}),
@@ -132,12 +133,14 @@ export default function Trash() {
                 aria-label={f.name}
                 className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 ${selected.has(f.id) ? 'bg-marigold-soft' : 'hover:bg-accent/60'}`}
               >
-                <input
-                  type="checkbox"
-                  aria-label={`Select ${f.name}`}
-                  checked={selected.has(f.id)}
-                  onChange={() => toggle(f.id)}
-                />
+                {!demo && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${f.name}`}
+                    checked={selected.has(f.id)}
+                    onChange={() => toggle(f.id)}
+                  />
+                )}
                 <FileTile name={f.name} isDir={f.isDir} />
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="truncate font-medium">{f.name}</p>
@@ -145,26 +148,28 @@ export default function Trash() {
                     From {t.originalPath || '/'} · {daysLeft(t)}
                   </p>
                 </div>
-                <div className="ml-auto flex gap-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={restore.isPending}
-                    aria-label={`Restore ${f.name}`}
-                    onClick={() => restore.mutate([t])}
-                  >
-                    <Undo2 /> Restore
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-red-700 hover:bg-red-600/10 hover:text-red-700 dark:text-red-400 dark:hover:text-red-400"
-                    aria-label={`Delete ${f.name} forever`}
-                    onClick={() => setForever([t])}
-                  >
-                    Delete forever
-                  </Button>
-                </div>
+                {!demo && (
+                  <div className="ml-auto flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={restore.isPending}
+                      aria-label={`Restore ${f.name}`}
+                      onClick={() => restore.mutate([t])}
+                    >
+                      <Undo2 /> Restore
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-700 hover:bg-red-600/10 hover:text-red-700 dark:text-red-400 dark:hover:text-red-400"
+                      aria-label={`Delete ${f.name} forever`}
+                      onClick={() => setForever([t])}
+                    >
+                      Delete forever
+                    </Button>
+                  </div>
+                )}
               </li>
             )
           })}

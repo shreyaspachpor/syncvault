@@ -31,7 +31,7 @@ var demoReads = map[string]bool{
 }
 
 // demoStartsPerMinute limits StartDemo per visitor IP; a session lasts accessTTL.
-const demoStartsPerMinute = 10
+const demoStartsPerMinute = 30
 
 const demoDeviceName = "Demo visitors"
 

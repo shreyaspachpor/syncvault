@@ -13,14 +13,17 @@ import {
   Check,
   type LucideIcon,
 } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { twMerge } from 'tailwind-merge'
+import { auth, errorText, startDemo } from '../api'
 import { Button, buttonVariants } from '../components/button'
 import { FileTile } from '../components/file-icon'
 import { Segment, SegmentedGroup } from '../components/segmented'
 import { Wordmark } from '../components/wordmark'
+import { link } from '../ui'
 
 const N = 24
 const TICK = 45
@@ -220,6 +223,34 @@ function Row({
   )
 }
 
+/** Offered only where the server has a demo account. */
+function ExploreDemo({ className }: { className: string }) {
+  const offered = useQuery({
+    queryKey: ['demo'],
+    queryFn: () => auth.startDemo({ checkOnly: true }),
+    retry: false,
+    staleTime: Infinity,
+  })
+  // Success signs this tab in, and RequireGuest then moves on to the files.
+  const m = useMutation({ mutationFn: startDemo })
+  if (!offered.isSuccess) return null
+  return (
+    <>
+      <button
+        type="button"
+        disabled={m.isPending}
+        onClick={() => m.mutate()}
+        className={className}
+      >
+        {m.isPending ? 'Opening the demo…' : 'Explore the demo'}
+      </button>
+      <p role="alert" className="w-full empty:hidden">
+        {m.error && `The demo could not be opened. ${errorText(m.error)}`}
+      </p>
+    </>
+  )
+}
+
 export default function Home() {
   const [{ files, phone, page, say }, dispatch] = useReducer(reducer, initial)
   const [view, setView] = useState<'list' | 'grid'>('list')
@@ -284,16 +315,23 @@ export default function Home() {
               sent.
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5">
-              <Link to="/signup" className={cta('default')}>
+              <Link to="/signup" className={cta('default', 'max-sm:flex-1')}>
                 Create an account
               </Link>
-              <a
-                href="https://github.com/shreyaspachpor/syncvault"
-                className={cta('ghost')}
-              >
-                Source on GitHub
-              </a>
+              <ExploreDemo
+                className={cta(
+                  'ghost',
+                  'bg-white max-sm:flex-1 dark:bg-gray-900',
+                )}
+              />
             </div>
+            {/* On its own line, so the demo button arriving cannot push the window below down. */}
+            <a
+              href="https://github.com/shreyaspachpor/syncvault"
+              className={`${link} mt-4 inline-block`}
+            >
+              Source on GitHub
+            </a>
           </div>
         </section>
 
@@ -631,6 +669,12 @@ export default function Home() {
             >
               Create an account
             </Link>
+            <ExploreDemo
+              className={cta(
+                'ghost',
+                'bg-white/10 hover:bg-white/20 hover:text-white focus-visible:outline-marigold dark:bg-white/10 dark:hover:bg-white/20',
+              )}
+            />
             <Link
               to="/login"
               className={cta(

@@ -96,12 +96,14 @@ func TestDemoSessionCanOnlyRead(t *testing.T) {
 	}
 }
 
+const demoLimit = 30 // demoStartsPerMinute in server/internal/auth
+
 func TestDemoStartIsRateLimited(t *testing.T) {
 	resetLimits(t)
 	email := newEmail()
 	register(t, email, "web")
 	c := authWith(t, func(cfg *config.Config) { cfg.DemoEmail = email })
-	for range 10 {
+	for range demoLimit {
 		if _, err := c.StartDemo(t.Context(), connect.NewRequest(&v1.StartDemoRequest{})); err != nil {
 			t.Fatal(err)
 		}

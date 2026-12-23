@@ -98,7 +98,8 @@ export default function FileRow({
       />
     </label>
   )
-  const more = (
+  // A folder in a look-only view has nothing to offer.
+  const more = actions.length > 0 && (
     <div ref={menuBox} className="relative" onClick={stop}>
       <Button
         variant="ghost"
