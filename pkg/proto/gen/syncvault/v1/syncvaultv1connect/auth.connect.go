@@ -53,6 +53,8 @@ const (
 	AuthServiceRefreshProcedure = "/syncvault.v1.AuthService/Refresh"
 	// AuthServiceLogoutProcedure is the fully-qualified name of the AuthService's Logout RPC.
 	AuthServiceLogoutProcedure = "/syncvault.v1.AuthService/Logout"
+	// AuthServiceStartDemoProcedure is the fully-qualified name of the AuthService's StartDemo RPC.
+	AuthServiceStartDemoProcedure = "/syncvault.v1.AuthService/StartDemo"
 )
 
 // AuthServiceClient is a client for the syncvault.v1.AuthService service.
@@ -72,6 +74,10 @@ type AuthServiceClient interface {
 	Refresh(context.Context, *connect.Request[v1.RefreshRequest]) (*connect.Response[v1.RefreshResponse], error)
 	// Revokes the presented refresh token's family and clears the web cookie.
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
+	// Opens the shared demo account (DEMO_EMAIL) without signing in. The session can only read: the server refuses every
+	// call that is not on its read list. It has no refresh token; call StartDemo again when it expires.
+	// NOT_FOUND when the server has no demo.
+	StartDemo(context.Context, *connect.Request[v1.StartDemoRequest]) (*connect.Response[v1.StartDemoResponse], error)
 }
 
 // NewAuthServiceClient constructs a client for the syncvault.v1.AuthService service. By default, it
@@ -133,6 +139,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("Logout")),
 			connect.WithClientOptions(opts...),
 		),
+		startDemo: connect.NewClient[v1.StartDemoRequest, v1.StartDemoResponse](
+			httpClient,
+			baseURL+AuthServiceStartDemoProcedure,
+			connect.WithSchema(authServiceMethods.ByName("StartDemo")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -146,6 +158,7 @@ type authServiceClient struct {
 	finishPasskeyLogin        *connect.Client[v1.FinishPasskeyLoginRequest, v1.FinishPasskeyLoginResponse]
 	refresh                   *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
 	logout                    *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
+	startDemo                 *connect.Client[v1.StartDemoRequest, v1.StartDemoResponse]
 }
 
 // Register calls syncvault.v1.AuthService.Register.
@@ -188,6 +201,11 @@ func (c *authServiceClient) Logout(ctx context.Context, req *connect.Request[v1.
 	return c.logout.CallUnary(ctx, req)
 }
 
+// StartDemo calls syncvault.v1.AuthService.StartDemo.
+func (c *authServiceClient) StartDemo(ctx context.Context, req *connect.Request[v1.StartDemoRequest]) (*connect.Response[v1.StartDemoResponse], error) {
+	return c.startDemo.CallUnary(ctx, req)
+}
+
 // AuthServiceHandler is an implementation of the syncvault.v1.AuthService service.
 type AuthServiceHandler interface {
 	// Password sign-up. Creates the user, their root namespace and a device.
@@ -205,6 +223,10 @@ type AuthServiceHandler interface {
 	Refresh(context.Context, *connect.Request[v1.RefreshRequest]) (*connect.Response[v1.RefreshResponse], error)
 	// Revokes the presented refresh token's family and clears the web cookie.
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
+	// Opens the shared demo account (DEMO_EMAIL) without signing in. The session can only read: the server refuses every
+	// call that is not on its read list. It has no refresh token; call StartDemo again when it expires.
+	// NOT_FOUND when the server has no demo.
+	StartDemo(context.Context, *connect.Request[v1.StartDemoRequest]) (*connect.Response[v1.StartDemoResponse], error)
 }
 
 // NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -262,6 +284,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("Logout")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceStartDemoHandler := connect.NewUnaryHandler(
+		AuthServiceStartDemoProcedure,
+		svc.StartDemo,
+		connect.WithSchema(authServiceMethods.ByName("StartDemo")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/syncvault.v1.AuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AuthServiceRegisterProcedure:
@@ -280,6 +308,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceRefreshHandler.ServeHTTP(w, r)
 		case AuthServiceLogoutProcedure:
 			authServiceLogoutHandler.ServeHTTP(w, r)
+		case AuthServiceStartDemoProcedure:
+			authServiceStartDemoHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -319,4 +349,8 @@ func (UnimplementedAuthServiceHandler) Refresh(context.Context, *connect.Request
 
 func (UnimplementedAuthServiceHandler) Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.AuthService.Logout is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) StartDemo(context.Context, *connect.Request[v1.StartDemoRequest]) (*connect.Response[v1.StartDemoResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("syncvault.v1.AuthService.StartDemo is not implemented"))
 }

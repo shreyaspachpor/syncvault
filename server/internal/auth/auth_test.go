@@ -47,7 +47,7 @@ func TestAccessTokenRoundTrip(t *testing.T) {
 	if d := time.Until(exp); d < 14*time.Minute || d > 15*time.Minute {
 		t.Fatalf("expiry %v, want 15 min", d)
 	}
-	u, d, err := tk.Verify(s)
+	u, d, _, err := tk.Verify(s)
 	if err != nil || u != uid || d != did {
 		t.Fatalf("got %q %q %v", u, d, err)
 	}
@@ -79,7 +79,7 @@ func TestAccessTokenRejected(t *testing.T) {
 	noExp, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{RegisteredClaims: jwt.RegisteredClaims{Subject: uid}, DeviceID: did}).SignedString(secret)
 
 	for name, tok := range map[string]string{"tampered": tampered, "alg none": none, "other secret": other, "expired": expired, "no exp": noExp, "garbage": "a.b.c"} {
-		if _, _, err := tk.Verify(tok); err == nil {
+		if _, _, _, err := tk.Verify(tok); err == nil {
 			t.Errorf("%s token accepted", name)
 		}
 	}

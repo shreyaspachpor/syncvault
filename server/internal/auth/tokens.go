@@ -30,6 +30,8 @@ const (
 type claims struct {
 	jwt.RegisteredClaims
 	DeviceID string `json:"did"`
+	// Demo marks a session from StartDemo, which may only read.
+	Demo bool `json:"demo,omitempty"`
 }
 
 // Tokens signs access JWTs (HS256) and issues refresh tokens.
@@ -43,27 +45,33 @@ func NewTokens(secret []byte) *Tokens { return &Tokens{secret: secret, now: time
 
 // Access returns a signed access token for the user on the device, and its expiry.
 func (t *Tokens) Access(userID, deviceID string) (string, time.Time, error) {
+	return t.access(userID, deviceID, false)
+}
+
+func (t *Tokens) access(userID, deviceID string, demo bool) (string, time.Time, error) {
 	now := t.now()
 	exp := now.Add(accessTTL)
 	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
 		RegisteredClaims: jwt.RegisteredClaims{Subject: userID, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp)},
 		DeviceID:         deviceID,
+		Demo:             demo,
 	}).SignedString(t.secret)
 	return s, exp, err
 }
 
-// Verify checks an access token's signature, algorithm and expiry and returns its user and device IDs.
-func (t *Tokens) Verify(token string) (userID, deviceID string, err error) {
+// Verify checks an access token's signature, algorithm and expiry and returns its user and device IDs,
+// and whether it is a demo session.
+func (t *Tokens) Verify(token string) (userID, deviceID string, demo bool, err error) {
 	var c claims
 	_, err = jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return t.secret, nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(t.now))
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if c.Subject == "" || c.DeviceID == "" {
-		return "", "", errors.New("token lacks user or device")
+		return "", "", false, errors.New("token lacks user or device")
 	}
-	return c.Subject, c.DeviceID, nil
+	return c.Subject, c.DeviceID, c.Demo, nil
 }
 
 // Issue binds a new refresh-token family to a device and returns the session; q must be inside a transaction.

@@ -300,7 +300,7 @@ The API is a set of ConnectRPC services in `pkg/proto/syncvault/v1/*.proto`, gen
 
 | Service | RPCs | Notes |
 | --- | --- | --- |
-| `AuthService` | `Register`, `Login`, `BeginPasskeyRegistration`, `FinishPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Refresh`, `Logout` | Password login stays as a fallback; `Refresh` rotates the refresh token |
+| `AuthService` | `Register`, `Login`, `BeginPasskeyRegistration`, `FinishPasskeyRegistration`, `BeginPasskeyLogin`, `FinishPasskeyLogin`, `Refresh`, `Logout`, `StartDemo` | `StartDemo` opens a look-only demo account (ADR 0013). Password login stays as a fallback; `Refresh` rotates the refresh token |
 | `DeviceService` | `RegisterDevice`, `ListDevices`, `RenameDevice`, `RevokeDevice` | Revoking a device kills its refresh tokens and open streams |
 | `FileService` | `ListFolder`, `Stat`, `CreateFolder`, `Move`, `Delete`, `ListTrash`, `RestoreFromTrash`, `ListVersions`, `RestoreVersion`, `GetDownloadPlan`, `SearchByName` | `GetDownloadPlan` returns the chunk list with presigned GET URLs |
 | `UploadService` | `StartUpload`, `GetUploadSession`, `CommitUpload`, `AbortUpload` | See Upload and commit |
