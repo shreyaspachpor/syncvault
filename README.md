@@ -4,7 +4,7 @@ SyncVault keeps your files in sync across your devices. Put files in a folder on
 
 **[Try the live demo](https://vaultzen.duckdns.org)** (it is a demo, so please don't store anything important there)
 
-![Sign up, upload a file and share it with a password-protected link](docs/media/demo.gif)
+<img src="docs/media/demo.webp" alt="Demo: a file put into the home page window arrives on the phone, a new account is created, files are uploaded and shown as a list and a grid, and one is shared with a password-protected link that a visitor unlocks" width="100%">
 
 ## Features
 
@@ -15,6 +15,17 @@ SyncVault keeps your files in sync across your devices. Put files in a folder on
 - **Encrypted vaults.** Vault files are encrypted on your device, so the server cannot read what is in them. File names are not hidden.
 - **Passkeys.** Sign in with your fingerprint, face or device PIN, and sign out any device you no longer use.
 - **Less storage used.** Identical chunks in your files are stored once, and compressed when that makes them smaller.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/media/files.webp" alt="Files page on desktop in light mode" width="49%">
+  <img src="docs/media/files-dark.webp" alt="Files page on desktop in dark mode" width="49%">
+</p>
+<p align="center">
+  <img src="docs/media/signin.webp" alt="Sign-in page on desktop" width="74%">
+  <img src="docs/media/phone.webp" alt="Files page on a phone" width="23%">
+</p>
 
 ## How it works
 
